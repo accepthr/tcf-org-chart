@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TCF org chart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* Source file: edit this one, then run build.py to make Index.html (Apps Script) and dev/preview.html. */
+:root{
+  --ink:#1E1E1E; --paper:#FFFFFF; --orange:#FAA61A; --navy:#00185A; --blue:#0A0A9D;
+  --red:#FF5511; --yellow:#FFE662; --mist:#F5F4F2; --line:#DEDBD6; --muted:#66625D; --band:#FFF6E6;
+  --display:"Power Grotesk","Outfit",system-ui,sans-serif;
+  --body:"Outfit",system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--paper);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.4;display:grid;grid-template-rows:auto auto 1fr auto;overflow:hidden}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+
+/* Brand bar */
+.bar{background:var(--ink);color:#fff;display:flex;align-items:center;flex-wrap:wrap;gap:14px 28px;padding:12px 20px}
+.brand{display:flex;align-items:center;gap:16px;min-width:0}
+.brand img{height:34px;width:auto;display:block}
+.brand h1{margin:0;font-family:var(--display);font-weight:700;font-size:21px;letter-spacing:-.01em;line-height:1.1}
+.brand p{margin:2px 0 0;color:#BFBBB5;font-size:13px}
+.controls{display:flex;flex-wrap:wrap;gap:12px 22px;margin-left:auto;align-items:center}
+.ctl{display:flex;align-items:center;gap:8px}
+.ctl-label{font-size:12px;color:#BFBBB5;text-transform:uppercase;letter-spacing:.06em}
+.seg{display:inline-flex;border:1px solid #4A4743;border-radius:999px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;cursor:pointer;padding:6px 14px;border-radius:999px;font-weight:600;font-size:14px;color:#E9E6E1}
+.seg button:hover{color:#fff}
+.seg button[aria-pressed="true"]{background:var(--orange);color:var(--ink)}
+.seg button:focus-visible{outline:2px solid var(--yellow);outline-offset:2px}
+body.company #ctl-show{display:none}
+
+/* Notice and legend */
+.notice{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;padding:9px 20px;border-bottom:1px solid var(--line);background:var(--mist);font-size:13.5px}
+.notice .what{color:var(--muted)}
+.notice .what strong{color:var(--ink);font-weight:600}
+.summary{display:none;align-items:center;gap:8px;font-weight:600}
+.summary::before{content:"";width:20px;height:12px;border:2px dashed var(--red);border-radius:4px}
+body.open-mode .summary{display:inline-flex}
+.checks{display:none;border:1px solid var(--red);background:#FFF0EA;color:var(--ink);border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:600;cursor:pointer}
+body.has-checks .checks{display:inline-block}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-left:auto}
+.lg{display:inline-flex;align-items:center;gap:7px;color:var(--muted)}
+.lg svg{width:34px;height:10px;flex:none}
+.lg .sw{width:26px;height:14px;border-radius:4px;flex:none}
+
+main{position:relative;overflow:hidden;min-height:0}
+.view{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab}
+.view.dragging{cursor:grabbing}
+.view.off{visibility:hidden;pointer-events:none}
+#view-tree{background:var(--paper)}
+#view-map{background-color:#FBFAF8;background-image:radial-gradient(#E2DED8 1px,transparent 1px);background-size:22px 22px}
+.canvas{position:absolute;left:0;top:0;transform-origin:0 0}
+.viewctl{position:absolute;right:16px;bottom:16px;display:flex;gap:6px;z-index:5}
+.viewctl button{border:1px solid var(--line);background:var(--paper);border-radius:10px;min-width:40px;height:40px;padding:0 12px;cursor:pointer;font-weight:600;font-size:15px}
+.viewctl button:hover{border-color:var(--ink)}
+.hint.gone{display:none}
+.hint{position:absolute;left:16px;bottom:16px;z-index:5;font-size:12.5px;color:var(--muted);background:rgba(255,255,255,.92);border:1px solid var(--line);border-radius:10px;padding:6px 10px;max-width:min(560px,70%)}
+.state{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:40;background:var(--paper);font-size:15px;color:var(--muted);padding:24px;text-align:center}
+.state.off{display:none}
+.state.err{color:var(--ink)}
+.state.err b{color:var(--red)}
+
+footer{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:8px 20px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+footer img{height:18px;width:auto;display:block}
+
+/* People boxes (the top: CEO, CPO, ...) */
+.fbox{position:relative;z-index:2;display:block;width:184px;border:0;cursor:pointer;background:var(--orange);color:var(--ink);border-radius:12px;padding:9px 12px;text-align:center;line-height:1.25}
+.fbox b{display:block;font-family:var(--display);font-size:15.5px}
+.fbox span{display:block;font-size:13px;font-weight:500}
+.fbox:hover{box-shadow:0 0 0 3px rgba(250,166,26,.35)}
+.pill{position:relative;z-index:2;display:block;width:100%;border:0;cursor:pointer;background:var(--ink);color:#fff;border-radius:12px;padding:9px 12px;text-align:center;line-height:1.25}
+.pill b{display:block;font-family:var(--display);font-size:16px}
+.pill span{display:block;font-size:13.5px;font-weight:600}
+.pill small{display:block;font-size:12px;font-weight:500;margin-top:2px;opacity:.9}
+.pill.led{background:var(--orange);color:var(--ink)}
+.pill.biz{background:var(--navy);color:#fff}
+.pill.virtual{background:var(--paper);color:var(--ink);border:2px dashed var(--red)}
+.pill:hover{box-shadow:0 0 0 3px rgba(250,166,26,.35)}
+.biztag{display:inline-block;margin-top:4px;font-size:11px;font-weight:600;background:var(--navy);color:#fff;border-radius:999px;padding:1px 8px}
+.pill.biz .biztag{background:#fff;color:var(--navy)}
+
+/* Team cards */
+.dcard{position:relative;background:var(--paper);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.dhead{display:flex;width:100%;justify-content:space-between;align-items:baseline;gap:10px;border:0;background:transparent;cursor:pointer;padding:10px 12px 3px;text-align:left}
+.dhead h3{margin:0;font-family:var(--display);font-size:16px;font-weight:700;line-height:1.2;text-wrap:balance}
+.dhead:hover h3{text-decoration:underline;text-decoration-color:var(--orange);text-decoration-thickness:2px;text-underline-offset:3px}
+.count{font-size:12.5px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.who{padding:2px 12px 6px;font-size:13px;display:flex;flex-direction:column;gap:3px}
+.lead .kind{color:var(--muted)}
+.lead b{font-weight:600}
+.lead .ttl{color:var(--muted)}
+.nohead{color:var(--muted);font-style:italic}
+.badges{display:flex;flex-wrap:wrap;gap:5px;padding:0 12px 7px}
+.badges .tag{white-space:normal;line-height:1.35;padding:1px 7px}
+.serves{padding:0 12px 8px;font-size:12px;color:var(--muted)}
+.opens{display:none;margin:0;padding:0 12px 8px;list-style:none;font-size:12.5px}
+.opens li{border-left:3px solid var(--red);padding:2px 0 2px 7px;margin-top:4px}
+.opens li b{font-weight:600}
+body.open-mode .opens{display:block}
+body.open-mode .has-open{outline:2px dashed var(--red);outline-offset:2px}
+.roles{display:flex;flex-direction:column;gap:6px;padding:8px 10px 10px;border-top:1px solid var(--line);background:var(--mist)}
+.roles:empty{display:none}
+.rchip{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;width:100%;text-align:left;cursor:pointer;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:13.5px}
+.rchip:hover{border-color:var(--ink)}
+.rchip.open-role{border:1.5px dashed var(--ink);background:#FFFBF2}
+.rchip .tn{flex:1 1 auto;min-width:0}
+.rchip .n{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;margin-left:2px}
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;line-height:1.5;padding:0 7px;border-radius:999px;border:1px solid var(--line);background:var(--paper);color:var(--muted);white-space:nowrap}
+.tag svg{width:18px;height:6px;flex:none}
+.tag.ok{border-color:#BFDDBF;background:#E6F3E6;color:#1D5B1D;font-weight:600}
+.tag.draft{border-color:var(--line);background:var(--mist);color:var(--muted)}
+.tag.open{border-color:var(--ink);color:var(--ink);font-weight:600}
+.tag.jd{border-color:var(--orange);background:#FFF1D6;color:var(--ink);font-weight:600}
+.tag.two{border-color:var(--red);color:var(--red);font-weight:600}
+.tag.miss{display:none;border-color:var(--red);background:var(--red);color:var(--ink);font-weight:600}
+body.open-mode .tag.miss{display:inline-flex}
+.tag.place{border-color:var(--red);background:var(--red);color:var(--ink);font-weight:600}
+.hot{box-shadow:0 0 0 3px var(--yellow) !important}
+.selected{box-shadow:0 0 0 3px var(--yellow),0 0 0 5px var(--ink) !important}
+
+/* Tree view */
+.troot{position:relative;padding:20px 24px 72px;width:max-content}
+.tband{position:absolute;background:var(--band);border:1px solid #F3D9A8;border-radius:18px;z-index:0}
+.band-label{position:absolute;left:18px;top:9px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#8A6A2E;font-weight:700}
+.tgroups{position:relative;z-index:1;display:flex;gap:44px;align-items:flex-start}
+.tgroup{display:flex;flex-direction:column;align-items:center}
+.ttops{display:flex;gap:22px;justify-content:center;padding-top:38px;margin-bottom:76px;min-height:38px}
+.ttops.none{padding-top:0;margin-bottom:24px}
+.glabel{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--red);font-weight:700;margin-bottom:6px}
+.tsecs{display:flex;align-items:flex-start}
+.sec{position:relative;width:280px;padding:0 10px}
+.stack{position:relative;margin-left:14px;padding:18px 0 0 16px;border-left:2px solid var(--ink)}
+.stack:empty{display:none}
+.dep{position:relative}
+.dep + .dep{margin-top:14px}
+.dep::before{content:"";position:absolute;left:-16px;top:22px;width:16px;border-top:2px solid var(--ink)}
+.dep:last-child::after{content:"";position:absolute;left:-19px;top:24px;bottom:0;width:4px;background:var(--paper)}
+#tree-links{position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:0}
+
+/* Lines */
+.l-head{fill:none;stroke:var(--ink);stroke-width:2}
+.l-pl{fill:none;stroke:var(--blue);stroke-width:2;stroke-dasharray:7 5;opacity:.45}
+.dot-pl{fill:var(--blue);opacity:.45}
+svg .lit{opacity:1 !important;stroke-width:3.5}
+svg.dim .l-pl:not(.lit),svg.dim .dot-pl:not(.lit){opacity:.1}
+
+/* Map view */
+.mroot{position:relative;padding:20px 60px 70px;width:max-content}
+.mtops{position:relative;z-index:2;display:flex;justify-content:center;gap:40px;padding:40px 30px 22px;margin:0 auto 90px;background:var(--band);border:1px solid #F3D9A8;border-radius:18px;width:max-content}
+.mtops .band-label{left:18px;top:9px}
+.mrows{position:relative;z-index:2;display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:70px 48px}
+.mgroup{position:relative;border:2px solid var(--ink);border-radius:16px;padding:24px 16px 16px;background:rgba(255,255,255,.95);width:340px}
+.mgroup.biz{border-color:var(--navy)}
+.mgroup.virtual{border-style:dashed;border-color:var(--red)}
+.mgroup.w2{width:680px}
+.gtitle{position:absolute;top:-13px;left:0;right:0;margin:0 auto;width:max-content;max-width:calc(100% - 24px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--paper);padding:0 10px;font-family:var(--display);font-weight:700;font-size:14px;line-height:22px;border-radius:6px;border:0;cursor:pointer}
+.mgroup.biz .gtitle{color:var(--navy)}
+.mgroup > .pill{width:max-content;min-width:180px;max-width:100%;margin:0 auto 14px}
+.mgrid{display:grid;gap:12px;align-items:start}
+.w2 .mgrid{grid-template-columns:1fr 1fr}
+#map-links{position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:3}
+
+/* Details panel */
+.panel{position:absolute;top:0;right:0;height:100%;width:min(460px,100%);background:var(--paper);border-left:1px solid var(--line);box-shadow:-16px 0 36px rgba(30,30,30,.10);transform:translateX(105%);transition:transform .2s ease;display:flex;flex-direction:column;z-index:30}
+.panel.open{transform:none}
+.phead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 20px 12px;border-bottom:1px solid var(--line)}
+.phead .eyebrow{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.phead h2{margin:2px 0 0;font-family:var(--display);font-size:22px;line-height:1.15;text-wrap:balance}
+.pclose{border:1px solid var(--line);background:var(--paper);border-radius:10px;width:36px;height:36px;cursor:pointer;font-size:18px;line-height:1;flex:none}
+.pbody{padding:16px 20px 36px;overflow:auto}
+.pbody h4{margin:22px 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.pbody p{margin:0 0 10px;max-width:62ch}
+.kv{display:grid;grid-template-columns:minmax(112px,auto) 1fr;gap:9px 14px;margin:0;font-size:14px}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0}
+.plist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.link{border:0;background:transparent;padding:0;cursor:pointer;color:var(--blue);text-decoration:underline;text-underline-offset:2px;text-align:left}
+.src{display:inline-block;font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;white-space:nowrap;color:#fff;background:var(--navy);vertical-align:1px}
+.src.chart{background:var(--ink)}
+.src.interview{background:var(--orange);color:var(--ink)}
+.src.ok{background:#E6F3E6;color:#1D5B1D;border:1px solid #BFDDBF}
+.src.draft{background:var(--mist);color:var(--ink);border:1px solid var(--line)}
+.miss{display:inline-block;border:1.5px dashed var(--red);color:var(--ink);border-radius:6px;padding:0 6px;font-size:13px;font-weight:600;background:#FFF0EA}
+.btn{display:inline-flex;align-items:center;gap:8px;border:0;cursor:pointer;background:var(--ink);color:#fff;border-radius:999px;padding:9px 18px;font-weight:600;font-size:14px;margin-top:16px;text-decoration:none;margin-right:8px}
+.btn:hover{background:#000}
+.btn.orange{background:var(--orange);color:var(--ink)}
+.btn.secondary{background:transparent;color:var(--ink);border:1px solid var(--ink);margin-top:0}
+.note{font-size:13px;color:var(--muted)}
+.olist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:14px}
+.olist li{border-left:3px solid var(--red);padding:2px 0 2px 9px}
+.olist small{display:block;color:var(--muted)}
+.alist{margin:0 0 8px;padding-left:18px;font-size:14px;display:flex;flex-direction:column;gap:4px;max-width:62ch}
+.titles{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:3px}
+.titles li{border-left:3px solid var(--red);padding-left:7px}
+.jd{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.jd li{border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+.jd li.filled{border-color:var(--ink)}
+.jd .jh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:4px}
+.jd .jh b{font-size:14px}
+.jd p{margin:0 0 4px;font-size:14px}
+.jd .jfrom{font-size:12.5px;color:var(--muted)}
+.rid{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;margin-left:6px}
+
+/* Phones: stacked, no canvas */
+body.narrow #view-tree{overflow:auto;cursor:auto;touch-action:auto}
+body.narrow #tree-canvas{position:static;transform:none !important}
+body.narrow .troot{width:auto;padding:16px 14px 48px}
+body.narrow .tband,body.narrow #tree-links,body.narrow #view-tree .viewctl,body.narrow #view-tree .hint{display:none}
+body.narrow .tgroups,body.narrow .tsecs{flex-direction:column;gap:18px;align-items:stretch}
+body.narrow .tgroup{align-items:stretch}
+body.narrow .ttops{flex-wrap:wrap;padding-top:0;margin-bottom:12px;justify-content:flex-start}
+body.narrow .ttops .fbox{width:calc(50% - 11px)}
+body.narrow .sec{width:auto;padding:0}
+@media (max-width:640px){
+  .bar{padding:12px 16px} .notice{padding:9px 16px} .legend{margin-left:0}
+  .brand img{height:28px} .brand h1{font-size:18px} footer{padding:8px 16px} .hint{display:none}
+}
+@media (prefers-reduced-motion:reduce){ .panel{transition:none} }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="brand">
+    <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMEAAABZCAIAAAAIFdflAAAJuklEQVR4Xu2dX2gbyRnAP0mloIg7emvOLzZRIBhbmEJiVHCQcTB3sQ228YNLKZe0SkUIGGw59UvgSOUkDQd5URPjXmhoXZv6oZjTg0lUZF/d0CCRPNiNCRQ5uQQcsFGRicJhbD0ckopuwVWl3dlvdmd3J/L8nndnZ3d+mj/f/JHj+PHjIBAYwGngXoGgjHBIYBThkMAowiGBUYRDAqMwc6jpo9IvzhSNZocSyVM622r1QwVVMHMIAKaGi2OfWFeikqcUv1L40C3K1GZYOgQAV85ZpJEs0Mcf2Pz5BKaM7S3QSAjEFYzrIRlTNRIC8YYpDpmnkRCIQ8xyyAyNhEB8YqJDbDUSAnGLuQ6x0kgIxDOmO2RcIyEQ51jhkBGNhED8Y5FD+jTq8IpA4nvAD6zM45Vz5ZmQmVWUuB3e0uJowcrsCfSBKk4MO+8cu3vaFyLDj3iBdt45tJ8qMBNmDgHAl/9ApaapEV6gzQz8641wyGZQpY7kqzVscRI0wgsEAH/4J8v8C/TBsgzy3znmU4Y0ohIIAP7+b+zjBObB0iEA+CLuTH2DLdeq2ohKoN09OHvblf8O+yyBeThq95c1fVTCPE+tM+tylmZ/VQy0oBIBgDtfO2dWnbQCDdxx5faVBZI8JfcPtd/gP99CoaiQQnNzs/bNejk4OMjlcvi7m5ubPR5PW1sbAPzoe7a2tgBgfX0dn5QkSceOHcM/lMz29nbVBQoODZ0q/u7n2ssRd/fKneiv1hy1lQGtRg82HEOnsM7t7qkK1OEtTXyK0jf1jSP0Z6eiQ2/evGH1uWtZWloKh8Pk9N1ud2dnZ3d39+DgYGNjI+HibDa7sLCQSCRevXpVKKjGQaanp4eHh1m9lNfr1XYIAMY+KcqxHAzzKccX8eryoNUIiZpAHd7S7y9glzUSBAKw0yG323358uXJyUnk1zgkm82Ojo6ura0p3mi2Q8r9oZlV552vsV2lYKDceLmc/1eRFIrlHzq+b4SBINDiKBuB7MLlck1MTGxubuoQCAAaGxtjsVgikWhtbbX+FVRFodIo0GK6RmSBkB+OXAPZhSRJ8Xhcnz2V+Hy+lZWVnp4ei1+EVNnwo1HdCPT69euqAvb7/cvLyz6fj1XBz83NBYNBVqlVkU6na1PWaLB40KhuBAKAWCxWWQZ+vz8Wi5E7zjp4+vSpjrsw3L59m9oheYoU3zdi3qjVjUDZbDYSiVQOjCVJunfvHqbkqIhEIi9evKC6BUM2mw2Hw48fP669GDVvL8+0I0dqskZVI2e5i/35QDEYwI7hAewRKBAIkL9pKpVSuyAajVbVNIdkMpnK4bfL5VpeXsbUQOl0+smTJxsbG5ubm/v7+wDQ0tLS3d0dCoVqs5FMJufn58n5rwQTa9AE5dDhgg2DGv32gevdATZqYFcNVBtDw7O1tYW8fWxsTFOgZDI5Pj5eG5Pc3t5+9OjRrVu3BgcHp6enD7OXzWYvXbqEzy0rsAN4Jo0aPhEmAm1mQC2QaC+SJGmOwiKRyPnz5wlB7UKhsLS01NbWNjs7C1Curvr6+vL5vPWvRuEQ3gAZxb4RJhEmAu3uwS//6FKMRNvO9evXyXkIBALIJimfz9+4ccPr9fb391PNojCEziGMAZUEWkqfDyjEuwn9dFYCESbU7EWSJPLMQzgcRjaInEDtEK1GwUBJ8TAQRY3qXiAAGBoaIpR9Op1++PAhJ3Ig0eMQrUZqK86qNDoKAgFAb28voWyuXbtGmD3lE50OMdfoiAjkdru7urrUVEgmk2rzpjyDHdsrQhU3UtvUMbPq/PYA4s8dteuBGC4q4gTyaeCLi4uc5JMKQw7Rxo3UNPrLE4XqsP4EAgB5NZka6+vrVIVnnIaGBuSau6oYaSVGHWKlURV1KZAm1g/Hurq6CGH3SgKBgFr29PeHKqGaU2O4N4gwH8InJ06c4DNjRmDjkFwbPdjArpC/cq6odois5KHb3sptHEiRkydPGiktPmHmUIe3RLUmOv5cWbjcvgO/TAAAPuukmMQVmAEbh9h2X9i2jFyxurrKVX6YwMAhtgLJ1LFGBNzu9/KwbaMOMRFI8ii0R0dQo/b2diYVg8UYGtszEUhORN6pWPXyTGKYXEGOAAUCAYvj1Mlk8urVq5hPlMlk1C7T7xBDgQ4XSda9RuQI0IULF2ZmZqycL3v79q3xoJTOtoytQDLIqVkymsEn21laWlLLQ2Nj49jYmO05pEWPQ2YIdHQ0Ig/NJicnJUmiLUV7oXZI8pR3JSMzrWM2nlAb4XfN8lwbrayskL+e5ipH3qBziOqUVh0CkWsjqs3X3GqUz+ej0SjBg+Hh4ampKZfLhXFFkqSpqalEIsHwVAZaKByyRiCCRrR7+LnV6P79++RyCoVC8Xhcc0a9p6fn2bNnoVDI5/NNT0/7/X7a4mcC1iErBap7jfL5fCQSIZefz+dLpVLBYNDv91f1kNxut9/vTyQSc3NzlYnEYjFbNEKN7a0X6FCjn5woKW53xB+TRXWgsWUsLCz09vYS1jTK3Lx58zBL8oDuzJkzhI1psVhsZGTE4iCTdj1kl0AyTDZfc9ioFQqF8fFxKmWHv0dzZ2MsFrN4ZKfhkL0C1bdGuVxuZGSESiMM0WjU4o1mJId4EKi+NVpbWzt9+nQ2m8XIgSEajd69exdzJUNUHeJHoPrWKJfL9fX1KZ7rQ0s4HLZeINX/BKYSCAB++qXCKa1U4WwM9do3yuVy/f39IyMjuiskeeM9YRbFVBTqIbxAmxn49V+dP/6Nq/acYeYCkWuj4J9cP7vnQi7G5bCLDVBu1zo7Oy9evJhMJvFFPjs729vbGw6HbTmtQUbhbOGzrcUPEWuhdt451P4rg0ogOZz9WWcJeTANAOlYRclTQh6N/bfnDn0nOhAiwuvr68anwQHKEaD29vaBgYGGhgaA/z0xnU6/fPkSoHwmXyKRQJ5V5ff7m5qaFL3c2dkxHghQcMggOgSSdydSHWjM5+mcRxPt+BAVugWiXf8q942o8iYwCcYOGZzSp1r/GmgpdXjFpg77YelQh7f08QeoVyL8XwKVRmqb1ARWwtKhiU9RjQtBIBm8RkOnSorr+QVWwswh5IBIUyBajZCjMIF5MHMI83dPSIFoNRLYCzOHNKESSGj0HmGRQzoEEhq9L6DWoBnEYDyQaqeiwHpMr4cMCiRqI/4x1yEmAgmNOMdEhxgKJDTiGbMcYi6Q0IhbTHHIJIGERnzC3iFTBRIacQhjhywQSGjEGyzjQ5YJdKgRb1/zaMJsHaP8//b6VpcaweUsWf9QQSXM6iG7CtKu5woOEc2BwCjCIYFRhEMCowiHBEb5Lxw4a/5TEoauAAAAAElFTkSuQmCC" alt="TCF">
+    <div>
+      <h1>TCF org chart</h1>
+      <p id="subtitle">Live from the TCF Org Chart data sheet</p>
+    </div>
+  </div>
+  <div class="controls">
+    <div class="ctl" role="group" aria-labelledby="lbl-view">
+      <span class="ctl-label" id="lbl-view">View</span>
+      <div class="seg">
+        <button type="button" id="btn-tree" data-view="tree" aria-pressed="true">Tree</button>
+        <button type="button" id="btn-map" data-view="map" aria-pressed="false">Map</button>
+      </div>
+    </div>
+    <div class="ctl" role="group" aria-labelledby="lbl-show" id="ctl-show">
+      <span class="ctl-label" id="lbl-show">Show</span>
+      <div class="seg">
+        <button type="button" id="btn-struct" data-show="struct" aria-pressed="true">Structure</button>
+        <button type="button" id="btn-open" data-show="open" aria-pressed="false">Open points</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="notice">
+  <span class="what" id="stats"></span>
+  <span class="summary" id="summary"></span>
+  <button type="button" class="checks" id="checks" data-checks="1"></button>
+  <span class="legend" aria-label="Legend">
+    <span class="lg"><svg viewBox="0 0 34 10" aria-hidden="true"><line x1="0" y1="5" x2="34" y2="5" stroke="#1E1E1E" stroke-width="2"/></svg>Reports to</span>
+    <span class="lg"><svg viewBox="0 0 34 10" aria-hidden="true"><line x1="0" y1="5" x2="34" y2="5" stroke="#0A0A9D" stroke-width="2" stroke-dasharray="7 5"/></svg>Specialists also work in</span>
+    <span class="lg"><span class="sw" style="border:1.5px dashed #1E1E1E;background:#FFFBF2"></span>Open role</span>
+    <span class="lg"><span class="sw" style="background:#00185A"></span>Separate business</span>
+  </span>
+</div>
+
+<main>
+  <div class="state" id="state">Loading the chart…</div>
+  <section class="view" id="view-tree" aria-label="Tree view">
+    <div class="canvas" id="tree-canvas"></div>
+    <div class="hint"><b>Tree:</b> who reports to whom. Drag or scroll to move. Ctrl or &#8984; + scroll, or the buttons, to zoom.</div>
+    <div class="viewctl">
+      <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+      <button type="button" data-zoom="out" aria-label="Zoom out">&minus;</button>
+      <button type="button" data-zoom="fit">Fit</button>
+    </div>
+  </section>
+  <section class="view off" id="view-map" aria-label="Map view">
+    <div class="canvas" id="map-canvas"></div>
+    <div class="hint"><b>Map:</b> how teams work across groups. Dashed lines: specialists who also work in another team. Point at a team to see its links.</div>
+    <div class="viewctl">
+      <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+      <button type="button" data-zoom="out" aria-label="Zoom out">&minus;</button>
+      <button type="button" data-zoom="fit">Fit</button>
+    </div>
+  </section>
+  <aside class="panel" id="panel" aria-hidden="true" aria-labelledby="ptitle">
+    <div class="phead">
+      <div>
+        <div class="eyebrow" id="peyebrow"></div>
+        <h2 id="ptitle"></h2>
+      </div>
+      <button type="button" class="pclose" id="pclose" aria-label="Close details">&times;</button>
+    </div>
+    <div class="pbody" id="pbody"></div>
+  </aside>
+</main>
+
+<footer>
+  <span id="foot">TCF org chart</span>
+  <img src="data:image/png;base64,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" alt="TCF">
+</footer>
+
+<script>
+/* ============================================================
+   Everything below renders from data. Nothing about TCF's
+   structure is written here: it all comes from the sheet.
+   ============================================================ */
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm = s => String(s || '').trim().toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ');
+const eq = (a, b) => norm(a) === norm(b);
+const SVG_PL = '<svg viewBox="0 0 18 6" aria-hidden="true"><line x1="0" y1="3" x2="18" y2="3" stroke="#0A0A9D" stroke-width="2" stroke-dasharray="4 3"/></svg>';
+const TWO = '||';            /* "Title A || Title B": two titles from two sources, Gayane decides */
+const STATUS_OK = 'Confirmed by head', STATUS_DRAFT = 'Not approved draft';
+
+let D = null;                /* the model */
+const state = {view:'tree', show:'struct', hover:null, sel:null};
+let MISSING = 'Missing information yet', COMPANY = false;
+
+const isMiss = v => eq(v, MISSING);
+const hasVal = v => !!String(v || '').trim() && !isMiss(v);
+const titles = v => String(v || '').split(TWO).map(t => t.trim()).filter(Boolean);
+const isTwo = v => titles(v).length > 1;
+const splitList = v => hasVal(v) ? String(v).split(/[;\n]/).map(t => t.trim()).filter(Boolean) : [];
+const splitIds = v => hasVal(v) ? String(v).toUpperCase().match(/\b[DSR]\d{2,}\b/g) || [] : [];
+function person(s){
+  const m = String(s).match(/^(.*?)\s*\(([^()]*)\)\s*$/);
+  return m ? {title:m[1].trim(), name:m[2].trim()} : {title:String(s).trim(), name:''};
+}
+const num = v => { const n = parseInt(String(v || '').replace(/[^\d]/g, ''), 10); return isNaN(n) ? null : n; };
+
+/* ---------- Build the model from the rows ---------- */
+function build(data){
+  MISSING = data.missing || MISSING;
+  COMPANY = data.mode === 'company';
+  const checks = (data.warnings || []).slice();
+  const seen = {};
+  const dup = (id, tab) => { if (!id) return; const k = tab + ':' + id.toUpperCase(); if (seen[k]) checks.push(`${tab}: ID ${id} is used twice.`); seen[k] = 1; };
+
+  const secs = data.sections.map(r => {
+    dup(r['Section ID'], 'Sections');
+    return {kind:'s', id:r['Section ID'], name:r['Name'], biz:r['Business'], ledBy:r['Led by'] || '', reportsTo:splitList(r['Reports to']).map(person),
+      notes:r['Notes'], sources:r['Sources'], depts:[], r};
+  });
+  const virt = {};
+  const virtualSec = (name, biz, why) => {
+    const k = norm(name) || '_unplaced';
+    if (!virt[k]) { virt[k] = {kind:'s', id:'_v' + Object.keys(virt).length, name:name || 'Not placed yet', biz, ledBy:'', reportsTo:[], depts:[], virtual:true, why, r:{}}; secs.push(virt[k]); }
+    return virt[k];
+  };
+  const depts = data.departments.map(r => {
+    dup(r['Dept ID'], 'Departments');
+    const d = {kind:'d', id:r['Dept ID'], name:r['Department'], r, roles:[], alsoIn:splitIds(r['Specialists also work in']), from:[]};
+    let s = null;
+    if (hasVal(r['Section'])) {
+      s = secs.find(x => !x.virtual && eq(x.name, r['Section']) && eq(x.biz, r['Business'])) || secs.find(x => !x.virtual && eq(x.name, r['Section']));
+      if (!s) { checks.push(`Departments ${d.id}: section "${r['Section']}" has no row in Sections.`); s = virtualSec(r['Section'], r['Business'], 'This section has no row in the Sections tab yet.'); }
+    } else s = virtualSec('', r['Business'], 'Where this team sits is not settled yet.');
+    d.sec = s; s.depts.push(d);
+    return d;
+  });
+  const deptById = {}; depts.forEach(d => { if (d.id) deptById[d.id.toUpperCase()] = d; });
+  const roles = data.roles.map(r => {
+    dup(r['Role ID'], 'Roles');
+    const ro = {kind:'r', id:r['Role ID'], r, open:eq(r['Role status'], 'Open')};
+    let d = deptById[String(r['Dept ID'] || '').toUpperCase()];
+    if (!d) d = depts.find(x => eq(x.name, r['Department']) && eq(x.sec.name, r['Section']));
+    if (!d) {
+      checks.push(`Roles ${ro.id}: department "${r['Dept ID'] || r['Department']}" not found.`);
+      const s = virtualSec('', r['Business'], 'Where this team sits is not settled yet.');
+      d = {kind:'d', id:'_vd' + ro.id, name:r['Department'] || 'Department not found', r:{}, roles:[], alsoIn:[], from:[], sec:s, virtual:true};
+      s.depts.push(d); depts.push(d);
+    }
+    ro.dept = d; d.roles.push(ro);
+    if (!['active','open'].includes(norm(r['Role status']))) checks.push(`Roles ${ro.id}: Role status "${r['Role status']}" is not Active, Open or Removed.`);
+    return ro;
+  });
+
+  /* Field checks (review mode only: company mode has no Status fields) */
+  if (!COMPANY) {
+    const st = (rows, tab, idk) => rows.forEach(x => {
+      const s = x.r['Status']; if (s === undefined || !x.id || String(x.id).startsWith('_')) return;
+      if (s !== STATUS_OK && s !== STATUS_DRAFT) checks.push(`${tab} ${x.id}: Status "${s}" should be exactly "${STATUS_OK}" or "${STATUS_DRAFT}".`);
+      if (tab === 'Roles') {
+        const lc = x.r['Last confirmed'] || '';
+        if (s === STATUS_OK && !/^\d{4}-\d{2}-\d{2}$/.test(lc)) checks.push(`Roles ${x.id}: Confirmed by head, but Last confirmed is not a YYYY-MM-DD date.`);
+        if (s === STATUS_DRAFT && lc) checks.push(`Roles ${x.id}: Not approved draft, so Last confirmed should be empty.`);
+      }
+    });
+    st(depts, 'Departments'); st(roles, 'Roles');
+  }
+  depts.forEach(d => d.alsoIn.forEach(id => {
+    const t = deptById[id];
+    if (!t) checks.push(`Departments ${d.id}: "Specialists also work in" names ${id}, which doesn't exist.`);
+    else if (t !== d) t.from.push(d);
+  }));
+  secs.forEach(s => { if (!s.virtual && !s.reportsTo.length) checks.push(`Sections ${s.id}: "Reports to" is empty, so the section hangs without a line above it.`); });
+
+  /* The top: everyone a section reports to */
+  const tops = [], topByKey = {};
+  secs.forEach(s => s.reportsTo.forEach(p => {
+    const k = norm(p.title);
+    if (!topByKey[k]) { topByKey[k] = {kind:'f', id:'t' + tops.length, title:p.title, name:p.name, secs:[]}; tops.push(topByKey[k]); }
+    if (!topByKey[k].name && p.name) topByKey[k].name = p.name;
+    topByKey[k].secs.push(s);
+    p.top = topByKey[k];
+  }));
+  /* Groups: sections that report to the same set of people sit together */
+  const groups = [], gByKey = {};
+  secs.filter(s => s.depts.length || !s.virtual).forEach(s => {
+    const key = s.virtual ? '_virtual' : s.reportsTo.map(p => p.top.id).sort().join('|') || '_none';
+    if (!gByKey[key]) { gByKey[key] = {key, tops:s.virtual ? [] : s.reportsTo.map(p => p.top), secs:[]}; groups.push(gByKey[key]); }
+    gByKey[key].secs.push(s);
+  });
+  groups.sort((a, b) => (a.key === '_virtual') - (b.key === '_virtual'));
+
+  /* Index for links and highlights */
+  const byKey = {};
+  tops.forEach(t => byKey['f:' + t.id] = t);
+  secs.forEach(s => byKey['s:' + s.id] = s);
+  depts.forEach(d => byKey['d:' + d.id] = d);
+  roles.forEach(r => byKey['r:' + r.id] = r);
+  const REL = {};
+  const rel = (a, b) => { (REL[a] = REL[a] || new Set()).add(b); (REL[b] = REL[b] || new Set()).add(a); };
+  secs.forEach(s => s.reportsTo.forEach(p => rel('s:' + s.id, 'f:' + p.top.id)));
+  depts.forEach(d => d.alsoIn.forEach(id => { if (deptById[id] && deptById[id] !== d) rel('d:' + d.id, 'd:' + id); }));
+
+  return {data, secs, depts, roles, tops, groups, byKey, REL, deptById, checks, jd:data.jd || {}, home:data.home || 'TCF agency'};
+}
+
+/* ---------- Counting ---------- */
+const deptPeople = d => d.roles.reduce((a, r) => a + (num(r.r['People']) || 0), 0);
+const secPeople = s => s.depts.reduce((a, d) => a + deptPeople(d), 0);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const people = n => n === 1 ? '1 person' : `${n} people`;
+const ROLE_FIELDS = ['Role title','People','Line manager','Daily work from','Works most with','Role objective','Main tasks','Key skills','JD reviewer'];
+const DEPT_FIELDS = ['Head',"Head's title",'Leads (if no head)','Manages people','Serves','Objective','Works most with','AI opportunities'];
+const SEC_FIELDS = ['Led by','Notes'];
+const missingOf = x => (x.kind === 'r' ? ROLE_FIELDS : x.kind === 'd' ? DEPT_FIELDS : SEC_FIELDS).filter(f => isMiss(x.r[f]));
+const twoOf = x => (x.kind === 'r' ? ['Role title','Line manager','Daily work from'] : x.kind === 'd' ? ["Head's title",'Leads (if no head)'] : ['Led by']).filter(f => isTwo(x.r[f]));
+const openPoints = d => COMPANY ? [] : String(d.r['Open points'] || '').split(/\n+/).map(t => t.trim()).filter(t => t && !isMiss(t));
+const needsLook = x => missingOf(x).length || twoOf(x).length || (x.kind === 'd' && openPoints(x).length);
+
+/* ---------- Small renderers ---------- */
+const missWord = () => COMPANY ? 'To be confirmed' : MISSING;
+const missHTML = () => `<span class="miss">${esc(missWord())}</span>`;
+function linkIds(text){
+  return esc(text).replace(/\b([RDS]\d{2,})\b/g, (m, id) => {
+    const k = id[0] === 'R' ? 'r:' : id[0] === 'D' ? 'd:' : 's:';
+    const x = D.byKey[k + id];
+    if (!x) return m;
+    const label = x.kind === 'r' ? x.r['Role title'] : x.name;
+    return `<button type="button" class="link" data-key-go="${k + id}">${esc(id)} ${esc(titles(label).join(' / '))}</button>`;
+  });
+}
+function val(v, opts = {}){
+  if (isMiss(v)) return missHTML();
+  if (!String(v || '').trim()) return `<span class="note">${opts.empty || '—'}</span>`;
+  if (isTwo(v)) return `<ul class="titles">${titles(v).map(t => `<li>${linkIds(t)}</li>`).join('')}</ul><span class="note">Two sources give different wording. Gayane decides.</span>`;
+  if (opts.list) { const l = splitList(v); if (l.length > 1) return `<ul class="alist">${l.map(t => `<li>${linkIds(t)}</li>`).join('')}</ul>`; }
+  return linkIds(v);
+}
+const shortTitle = v => isMiss(v) ? missWord() : titles(v).join(' / ');
+function statusTag(x){
+  if (COMPANY) return '';
+  const s = x.r['Status'];
+  if (s === STATUS_OK) return `<span class="tag ok">Confirmed by head${x.r['Last confirmed'] ? ' · ' + esc(x.r['Last confirmed']) : ''}</span>`;
+  if (s === STATUS_DRAFT) return '<span class="tag draft">Not approved draft</span>';
+  return '';
+}
+function statusSrc(x){
+  if (COMPANY) return '';
+  const s = x.r['Status'];
+  if (s === STATUS_OK) return `<span class="src ok">Confirmed by head${x.r['Last confirmed'] ? ', ' + esc(x.r['Last confirmed']) : ''}</span>`;
+  if (s === STATUS_DRAFT) return '<span class="src draft">Not approved draft</span>';
+  return '';
+}
+
+/* ---------- Boxes ---------- */
+function topBox(t, prefix){
+  return `<button type="button" class="fbox" id="${prefix}f-${t.id}" data-key="f:${t.id}"><b>${esc(t.name || t.title)}</b>${t.name ? `<span>${esc(t.title)}</span>` : ''}</button>`;
+}
+function sectionPill(s, prefix){
+  const n = secPeople(s);
+  const leds = hasVal(s.ledBy) ? splitList(titles(s.ledBy)[0]).map(person) : [];
+  const led = leds.length ? {title:leds.map(p => p.title).join(' and '), name:leds.map(p => p.name).filter(Boolean).join(' and ')} : null;
+  const other = !s.virtual && hasVal(s.biz) && !eq(s.biz, D.home);
+  const cls = ['pill', s.virtual ? 'virtual' : other ? 'biz' : led ? 'led' : '', needsLook(s) ? 'has-open' : ''].filter(Boolean).join(' ');
+  const head = led ? `<b>${esc(led.title)}${isTwo(s.ledBy) ? ' *' : ''}</b>${led.name ? `<span>${esc(led.name)}</span>` : ''}<small>${esc(s.name)} · ${people(n)}</small>`
+    : `<b>${esc(s.name)}</b><small>${s.virtual ? esc(s.why) : people(n)}</small>`;
+  return `<button type="button" class="${cls}" id="${prefix}s-${s.id}" data-key="s:${s.id}">${head}${other ? `<span class="biztag">${esc(s.biz)} · separate business</span>` : ''}</button>`;
+}
+function roleChip(r, prefix){
+  const t = r.r['Role title'], n = num(r.r['People']);
+  const tags = [];
+  if (r.open) tags.push('<span class="tag open">Open role</span>');
+  if (D.jd[String(r.id).toUpperCase()]) tags.push('<span class="tag jd">JD</span>');
+  if (isTwo(t)) tags.push('<span class="tag two">Two titles</span>');
+  const m = missingOf(r).length;
+  if (m) tags.push(`<span class="tag miss">${m} missing</span>`);
+  const cls = ['rchip', r.open ? 'open-role' : '', needsLook(r) ? 'has-open' : ''].filter(Boolean).join(' ');
+  return `<button type="button" class="${cls}" id="${prefix}role-${esc(r.id)}" data-key="r:${esc(r.id)}"><span class="tn"><span class="t">${esc(shortTitle(t))}</span> <span class="n">${n == null ? '' : '×' + n}</span></span>${tags.join('')}</button>`;
+}
+function headLines(d){
+  const r = d.r, out = [];
+  const head = r['Head'] || '', ht = r["Head's title"] || '';
+  if (isMiss(head)) out.push(`<div class="lead"><span class="kind">Head:</span> ${missHTML()}</div>`);
+  else if (eq(head, 'Open role')) out.push(`<div class="nohead">Head: open role${hasVal(ht) ? ' (' + esc(shortTitle(ht)) + ')' : ''}</div>`);
+  else if (eq(head, 'No head')) out.push('<div class="nohead">No head</div>');
+  else if (head) out.push(`<div class="lead"><span class="kind">Head:</span> <b>${esc(head)}</b>${hasVal(ht) ? `, <span class="ttl">${esc(shortTitle(ht))}</span>` : ''}</div>`);
+  const leads = r['Leads (if no head)'];
+  if (hasVal(leads)) out.push(`<div class="lead"><span class="kind">Leads:</span> <span class="ttl">${esc(shortTitle(leads))}</span></div>`);
+  return out;
+}
+function cardHTML(d, prefix){
+  const who = headLines(d);
+  const badges = [];
+  const st = statusTag(d); if (st) badges.push(st);
+  const names = ids => ids.map(id => D.deptById[id]).filter(Boolean).map(x => esc(x.name)).join(' · ');
+  if (d.alsoIn.length && names(d.alsoIn)) badges.push(`<span class="tag">${SVG_PL}Also works in: ${names(d.alsoIn)}</span>`);
+  if (d.from.length) badges.push(`<span class="tag">${SVG_PL}Specialists from ${plural(d.from.length, 'team')}</span>`);
+  if (twoOf(d).length) badges.push('<span class="tag two">Two titles</span>');
+  const m = missingOf(d).length; if (m) badges.push(`<span class="tag miss">${m} missing</span>`);
+  if (d.sec.virtual) badges.push('<span class="tag place">Place not settled</span>');
+  const ops = openPoints(d).map(o => `<li><b>Open point:</b> ${esc(o)}</li>`);
+  if (m) ops.push(`<li><b>Missing:</b> ${esc(missingOf(d).join(', '))}</li>`);
+  const serves = d.r['Serves'];
+  const n = deptPeople(d);
+  return `<div class="dcard${needsLook(d) ? ' has-open' : ''}" id="${prefix}dept-${esc(d.id)}" data-key="d:${esc(d.id)}">
+    <button type="button" class="dhead" data-key-go="d:${esc(d.id)}"><h3>${esc(d.name)}</h3><span class="count">${d.roles.length ? people(n) : 'no roles yet'}</span></button>
+    ${who.length ? `<div class="who">${who.join('')}</div>` : ''}
+    ${badges.length ? `<div class="badges">${badges.join('')}</div>` : ''}
+    ${hasVal(serves) ? `<div class="serves">Serves: ${esc(serves)}</div>` : ''}
+    ${ops.length ? `<ul class="opens">${ops.join('')}</ul>` : ''}
+    <div class="roles">${d.roles.map(r => roleChip(r, prefix)).join('')}</div>
+  </div>`;
+}
+
+/* ---------- Tree view ---------- */
+function renderTree(){
+  const gs = D.groups.map((g, gi) => {
+    const tops = g.tops.length ? `<div class="ttops">${g.tops.map(t => topBox(t, 't-')).join('')}</div>`
+      : `<div class="ttops none">${g.key === '_virtual' ? '' : '<div class="glabel">Reports to: not in the sheet yet</div>'}</div>`;
+    const secs = g.secs.map(s => `<div class="sec" id="t-sec-${esc(s.id)}">${sectionPill(s, 't-')}<div class="stack">${s.depts.map(d => `<div class="dep">${cardHTML(d, 't-')}</div>`).join('')}</div></div>`).join('');
+    return `<div class="tgroup" id="t-g${gi}">${tops}<div class="tsecs">${secs}</div></div>`;
+  }).join('');
+  $('#tree-canvas').innerHTML = `<div class="troot" id="t-root"><div class="tband" id="t-band"><span class="band-label">Leadership</span></div><div class="tgroups">${gs}</div><svg id="tree-links" aria-hidden="true"></svg></div>`;
+}
+function boxOf(el, root){
+  let x = 0, y = 0, n = el;
+  while (n && n !== root){ x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; }
+  return {x, y, w:el.offsetWidth, h:el.offsetHeight};
+}
+function drawTreeLinks(){
+  const root = $('#t-root'), svg = $('#tree-links');
+  if (!root || !svg || root.offsetWidth === 0) return;
+  const W = root.offsetWidth, H = root.offsetHeight;
+  svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  let out = '', bandL = Infinity, bandR = -Infinity, bandB = 0;
+  D.groups.forEach((g, gi) => {
+    if (!g.tops.length) return;
+    const tb = g.tops.map(t => boxOf($('#t-f-' + t.id), root));
+    const pills = g.secs.map(s => boxOf($('#t-s-' + CSS.escape(s.id)), root));
+    tb.forEach(b => { bandL = Math.min(bandL, b.x - 24); bandR = Math.max(bandR, b.x + b.w + 24); bandB = Math.max(bandB, b.y + b.h + 16); });
+    const y1 = Math.max(...tb.map(b => b.y + b.h)) + 18;
+    const y2 = Math.min(...pills.map(p => p.y)) - 26;
+    const tc = tb.map(b => b.x + b.w / 2);
+    tb.forEach((b, i) => { out += `<path class="l-head" d="M${tc[i]} ${b.y + b.h} V${y1}"/>`; });
+    if (tc.length > 1) out += `<path class="l-head" d="M${Math.min(...tc)} ${y1} H${Math.max(...tc)}"/>`;
+    const mid = (Math.min(...tc) + Math.max(...tc)) / 2;
+    out += `<path class="l-head" d="M${mid} ${y1} V${y2}"/>`;
+    const pc = pills.map(p => p.x + p.w / 2);
+    out += `<path class="l-head" d="M${Math.min(mid, ...pc)} ${y2} H${Math.max(mid, ...pc)}"/>`;
+    pills.forEach((p, i) => { out += `<path class="l-head" d="M${pc[i]} ${y2} V${p.y}"/>`; });
+  });
+  svg.innerHTML = out;
+  const band = $('#t-band');
+  if (bandR > bandL){ Object.assign(band.style, {display:'block', left:bandL + 'px', top:'20px', width:(bandR - bandL) + 'px', height:(bandB - 20) + 'px'}); }
+  else band.style.display = 'none';
+}
+
+/* ---------- Map view ---------- */
+function mapGroup(s){
+  const other = !s.virtual && hasVal(s.biz) && !eq(s.biz, D.home);
+  const title = s.virtual ? (s.name === 'Not placed yet' ? s.name : s.name + ' · no Sections row yet') : other ? `${s.name} · ${s.biz}` : s.name;
+  const w = s.depts.length > 3 ? ' w2' : '';
+  const pill = hasVal(s.ledBy) ? sectionPill(s, 'm-') : '';
+  return `<section class="mgroup${w}${other ? ' biz' : ''}${s.virtual ? ' virtual' : ''}" id="m-group-${esc(s.id)}">
+    <button type="button" class="gtitle${needsLook(s) ? ' has-open' : ''}" id="m-title-${esc(s.id)}" data-key="s:${esc(s.id)}">${esc(title)}</button>
+    ${pill}<div class="mgrid">${s.depts.map(d => cardHTML(d, 'm-')).join('')}</div></section>`;
+}
+function renderMap(){
+  const secs = D.groups.flatMap(g => g.secs);
+  $('#map-canvas').innerHTML = `<div class="mroot" id="m-root">
+    ${D.tops.length ? `<div class="mtops" id="m-tops"><span class="band-label">Leadership</span>${D.tops.map(t => topBox(t, 'm-')).join('')}</div>` : ''}
+    <div class="mrows" id="m-rows">${secs.map(mapGroup).join('')}</div>
+    <svg id="map-links" aria-hidden="true"></svg></div>`;
+}
+function layoutMap(){
+  const root = $('#m-root'), rows = $('#m-rows');
+  if (!root || root.offsetWidth === 0 && !rows) return;
+  /* Wrap the groups to a pleasant width: about 2.5 screens of groups per row */
+  const total = [...rows.children].reduce((a, el) => a + el.offsetWidth + 48, 0);
+  rows.style.width = Math.max(720, Math.min(total, Math.max(1500, Math.sqrt(total * 900)))) + 'px';
+  drawMapLinks();
+}
+function drawMapLinks(){
+  const root = $('#m-root'), svg = $('#map-links');
+  const W = root.offsetWidth, H = root.offsetHeight;
+  svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const B = el => boxOf(el, root);
+  let out = '';
+  /* Reports to: from each leader box to the section titles */
+  D.secs.forEach(s => s.reportsTo.forEach(p => {
+    const f = $('#m-f-' + p.top.id), t = $('#m-title-' + CSS.escape(s.id));
+    if (!f || !t) return;
+    const a = B(f), b = B(t), ax = a.x + a.w / 2, ay = a.y + a.h, bx = b.x + b.w / 2, by = b.y;
+    out += `<path class="l-head" style="opacity:.35" data-a="f:${p.top.id}" data-b="s:${esc(s.id)}" d="M${ax} ${ay} C${ax} ${ay + 70} ${bx} ${by - 70} ${bx} ${by}"/>`;
+  }));
+  /* Specialists who also work in another team */
+  const outN = {}, inN = {};
+  D.depts.forEach(d => d.alsoIn.forEach(id => {
+    const t = D.deptById[id]; if (!t || t === d) return;
+    const se = $('#m-dept-' + CSS.escape(d.id)), te = $('#m-dept-' + CSS.escape(t.id)); if (!se || !te) return;
+    const s = B(se), tb = B(te);
+    const si = outN[d.id] = (outN[d.id] || 0) + 1, ti = inN[t.id] = (inN[t.id] || 0) + 1;
+    const scx = s.x + s.w / 2, tcx = tb.x + tb.w / 2;
+    const sy = s.y + Math.min(s.h - 10, 6 + si * 9), ty = tb.y + Math.min(tb.h - 10, 6 + ti * 9);
+    let sx, tx, c1, c2;
+    if (Math.abs(tcx - scx) < 120){ const k = 14 + ti * 6; sx = s.x + s.w; tx = tb.x + tb.w; c1 = sx + k; c2 = tx + k; }
+    else if (tcx > scx){ sx = s.x + s.w; tx = tb.x; const k = Math.max(40, (tx - sx) / 2); c1 = sx + k; c2 = tx - k; }
+    else { sx = s.x; tx = tb.x + tb.w; const k = Math.max(40, (sx - tx) / 2); c1 = sx - k; c2 = tx + k; }
+    const a = 'd:' + esc(d.id), b = 'd:' + esc(t.id);
+    out += `<path class="l-pl" data-a="${a}" data-b="${b}" d="M${sx} ${sy} C${c1} ${sy} ${c2} ${ty} ${tx} ${ty}"/><circle class="dot-pl" data-a="${a}" data-b="${b}" cx="${tx}" cy="${ty}" r="4"/>`;
+  }));
+  svg.innerHTML = out;
+  applyHot();
+}
+
+/* ---------- Pan and zoom ---------- */
+function makeStage(view, canvas, mode){
+  const st = {x:0, y:0, s:1};
+  const apply = () => { canvas.style.transform = `translate(${st.x}px, ${st.y}px) scale(${st.s})`; };
+  const fit = () => {
+    const vw = view.clientWidth, vh = view.clientHeight, cw = canvas.offsetWidth, ch = canvas.offsetHeight;
+    if (!cw) return;
+    let s = mode === 'width' ? Math.min(1, (vw - 24) / cw) : Math.min(1, (vw - 32) / cw, (vh - 32) / ch);
+    s = Math.max(s, mode === 'width' ? 0.45 : 0.2);
+    st.s = s; st.x = Math.max(12, (vw - cw * s) / 2);
+    st.y = mode === 'width' ? 8 : Math.max(16, (vh - ch * s) / 2);
+    apply();
+  };
+  const zoomAt = (px, py, k) => {
+    const r = view.getBoundingClientRect(), x = px - r.left, y = py - r.top;
+    const ns = Math.min(2.5, Math.max(0.15, st.s * k)), f = ns / st.s;
+    st.x = x - (x - st.x) * f; st.y = y - (y - st.y) * f; st.s = ns; apply();
+  };
+  let drag = null;
+  view.addEventListener('pointerdown', e => {
+    if (document.body.classList.contains('narrow') && view.id === 'view-tree') return;
+    if (e.button !== 0 || e.target.closest('button, .dcard, .viewctl, .hint')) return;
+    drag = {x:e.clientX, y:e.clientY, ox:st.x, oy:st.y};
+    view.classList.add('dragging'); view.setPointerCapture(e.pointerId);
+  });
+  const hideHint = () => { const h = view.querySelector('.hint'); if (h) h.classList.add('gone'); };
+  view.addEventListener('pointermove', e => { if (!drag) return; hideHint(); st.x = drag.ox + e.clientX - drag.x; st.y = drag.oy + e.clientY - drag.y; apply(); });
+  const end = () => { drag = null; view.classList.remove('dragging'); };
+  view.addEventListener('pointerup', end); view.addEventListener('pointercancel', end);
+  view.addEventListener('wheel', e => {
+    if (document.body.classList.contains('narrow') && view.id === 'view-tree') return;
+    e.preventDefault(); hideHint();
+    if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, Math.min(1.25, Math.max(0.8, Math.exp(-e.deltaY * 0.01))));
+    else { st.x -= e.deltaX; st.y -= e.deltaY; apply(); }
+  }, {passive:false});
+  view.querySelectorAll('[data-zoom]').forEach(b => b.addEventListener('click', () => {
+    const r = view.getBoundingClientRect();
+    if (b.dataset.zoom === 'fit') fit();
+    else zoomAt(r.left + r.width / 2, r.top + r.height / 2, b.dataset.zoom === 'in' ? 1.2 : 1 / 1.2);
+  }));
+  return {st, apply, fit};
+}
+
+/* ---------- Details panel ---------- */
+const go = (x, label) => `<button type="button" class="link" data-key-go="${x.kind}:${esc(x.id)}">${esc(label || (x.kind === 'r' ? shortTitle(x.r['Role title']) : x.name || x.title))}</button>`;
+const row = (k, v) => `<dt>${esc(k)}</dt><dd>${v}</dd>`;
+const sourcesHTML = x => COMPANY || x.r['Sources'] === undefined ? '' : `<h4>Sources</h4><p class="note">${hasVal(x.r['Sources']) ? esc(x.r['Sources']) : missHTML()}</p>`;
+function openPanel(eyebrow, title, html, key){
+  $('#peyebrow').textContent = eyebrow; $('#ptitle').textContent = title;
+  $('#pbody').innerHTML = html; $('#pbody').scrollTop = 0;
+  const p = $('#panel'); p.classList.add('open'); p.setAttribute('aria-hidden', 'false');
+  state.sel = key; applyHot();
+  $('#pclose').focus({preventScroll:true});
+}
+function closePanel(){
+  const p = $('#panel'); p.classList.remove('open'); p.setAttribute('aria-hidden', 'true');
+  state.sel = null; applyHot();
+}
+function topPanel(t){
+  const body = `<dl class="kv">${row('Title', esc(t.title))}${t.name ? row('Name', esc(t.name)) : ''}${row('People below', String(t.secs.reduce((a, s) => a + secPeople(s), 0)))}</dl>
+    <h4>Sections that report here</h4><ul class="plist">${t.secs.map(s => `<li>${go(s)} · ${hasVal(s.ledBy) ? esc(shortTitle(s.ledBy)) + ' · ' : ''}${people(secPeople(s))}</li>`).join('')}</ul>
+    <p class="note" style="margin-top:14px">Built from the Sections tab, column “Reports to”.</p>`;
+  openPanel('Leadership', t.name || t.title, body, 'f:' + t.id);
+}
+function sectionPanel(s){
+  let body = '<dl class="kv">';
+  if (s.virtual) body += row('Status', `<span class="miss">${esc(s.why)}</span>`);
+  else {
+    body += row('Section ID', esc(s.id));
+    body += row('Business', val(s.biz) + (hasVal(s.biz) && !eq(s.biz, D.home) ? ' (separate business)' : ''));
+    body += row('Led by', val(s.ledBy));
+    body += row('Reports to', s.reportsTo.length ? s.reportsTo.map(p => go(p.top, p.name ? `${p.title} (${p.name})` : p.title)).join('<br>') : missHTML());
+  }
+  body += row('People', String(secPeople(s))) + '</dl>';
+  if (hasVal(s.notes)) body += `<h4>About</h4><p>${esc(s.notes)}</p>`;
+  else if (isMiss(s.notes)) body += `<h4>About</h4>${missHTML()}`;
+  body += `<h4>Teams</h4><ul class="plist">${s.depts.map(d => `<li>${go(d)} · ${d.roles.length ? people(deptPeople(d)) : 'no roles yet'}</li>`).join('') || '<li class="note">No teams yet</li>'}</ul>`;
+  body += sourcesHTML(s);
+  openPanel(s.virtual ? 'Not placed yet' : 'Section', s.name, body, 's:' + s.id);
+}
+function deptPanel(d){
+  const r = d.r;
+  let body = `<dl class="kv">${row('Part of', go(d.sec) + (hasVal(d.sec.biz) && !eq(d.sec.biz, D.home) ? ' (separate business)' : ''))}`;
+  if (!d.virtual) body += row('Dept ID', esc(d.id));
+  const head = r['Head'];
+  if (head !== undefined) body += row('Head', isMiss(head) ? missHTML() : esc(head || '—') + (hasVal(r["Head's title"]) && !isTwo(r["Head's title"]) ? ', ' + esc(r["Head's title"]) : ''));
+  if (isTwo(r["Head's title"])) body += row("Head's title", val(r["Head's title"]));
+  if (r['Leads (if no head)'] !== undefined && String(r['Leads (if no head)']).trim()) body += row('Leads day to day', val(r['Leads (if no head)']));
+  if (r['Manages people'] !== undefined) body += row('Manages people', val(r['Manages people']));
+  body += row('People', String(deptPeople(d)));
+  if (!COMPANY && r['Interview'] !== undefined) body += row('Interview', val(r['Interview']));
+  if (!COMPANY && r['Status'] !== undefined) body += row('Status', statusSrc(d) || val(r['Status']));
+  body += '</dl>';
+  body += `<h4>Team objective</h4><p>${val(r['Objective'])}</p>`;
+  body += `<h4>Works most with</h4><p>${val(r['Works most with'])}</p>`;
+  body += `<h4>Serves</h4><p>${val(r['Serves'])}</p>`;
+  if (r['AI opportunities'] !== undefined) body += `<h4>AI opportunities</h4><p>${val(r['AI opportunities'])}</p><p class="note">Ideas only, not current use.</p>`;
+  if (d.alsoIn.length) body += `<h4>Specialists also work in</h4><ul class="plist">${d.alsoIn.map(id => D.deptById[id] ? `<li>${go(D.deptById[id])}</li>` : `<li>${esc(id)} <span class="miss">not found</span></li>`).join('')}</ul>`;
+  if (d.from.length) body += `<h4>Specialists from other teams</h4><ul class="plist">${d.from.map(x => `<li>${go(x)}</li>`).join('')}</ul>`;
+  const ops = openPoints(d);
+  if (ops.length) body += `<h4>Open points for Gayane</h4><ul class="olist">${ops.map(o => `<li>${esc(o)}<small>Not a fact yet: to decide or check</small></li>`).join('')}</ul>`;
+  if (d.roles.length) body += `<h4>Roles</h4><ul class="plist">${d.roles.map(x => `<li>${roleChip(x, 'p-')}</li>`).join('')}</ul>`;
+  body += sourcesHTML(d);
+  openPanel(d.sec.virtual ? 'Team · place not settled' : 'Team', d.name, body, 'd:' + d.id);
+}
+function worksWithFallback(ro){
+  const d = ro.dept.r, bits = [];
+  if (hasVal(d['Works most with'])) bits.push(`Team works most with: ${esc(d['Works most with'])}`);
+  if (hasVal(d['Serves'])) bits.push(`Team serves: ${esc(d['Serves'])}`);
+  return bits.length ? `<p class="note" style="margin-top:6px">Team-level, for the hiring manager to confirm. ${bits.join('. ')}.</p>` : '';
+}
+function rolePanel(ro){
+  const r = ro.r, d = ro.dept, jd = D.jd[String(ro.id).toUpperCase()];
+  let body = `<dl class="kv">${row('Role ID', esc(ro.id))}${row('Team', go(d) + ' · ' + esc(d.sec.name))}`;
+  body += row('Business', val(r['Business']));
+  body += row('Role status', ro.open ? '<span class="tag open">Open: approved, not filled yet</span>' : esc(r['Role status'] || '—'));
+  body += row('People', val(r['People']));
+  body += row('Line manager', val(r['Line manager']));
+  body += row('Daily work from', val(r['Daily work from']));
+  if (!COMPANY && r['Status'] !== undefined) body += row('Status', statusSrc(ro) || val(r['Status']));
+  if (!COMPANY && r['JD reviewer'] !== undefined) body += row('JD reviewer', val(r['JD reviewer']));
+  body += '</dl>';
+  if (isTwo(r['Role title'])) body += `<h4>Role title</h4>${val(r['Role title'])}`;
+  body += `<h4>Why the role exists</h4><p>${val(r['Role objective'])}</p>`;
+  body += `<h4>Main tasks</h4>${val(r['Main tasks'], {list:true})}`;
+  body += `<h4>Key skills</h4><p>${val(r['Key skills'])}</p>`;
+  body += `<h4>Works most with</h4><p>${val(r['Works most with'])}</p>${isMiss(r['Works most with']) || !hasVal(r['Works most with']) ? worksWithFallback(ro) : ''}`;
+  body += sourcesHTML(ro);
+  body += `<h4>Job description</h4>`;
+  if (jd) body += `<p class="note">Final JD${jd.version ? ', version ' + esc(jd.version) : ''}, from the JD list.</p><a class="btn orange" href="${esc(jd.url)}" target="_blank" rel="noopener">View JD</a>`;
+  else body += `<p class="note">No final JD yet.</p>`;
+  body += `<button type="button" class="btn${jd ? ' secondary' : ''}" style="margin-top:16px" data-jd="${esc(ro.id)}">Open the JD plan</button>`;
+  openPanel(ro.open ? 'Open role' : 'Role', shortTitle(r['Role title']), body, 'r:' + ro.id);
+}
+/* The 8 JD blocks Gayane approved on 27 Nov, and where each one's content comes from */
+function jdPanel(ro){
+  const r = ro.r, d = ro.dept, dr = d.r;
+  const chart = '<span class="src chart">From the chart</span>', iv = '<span class="src interview">Interview notes or hiring manager</span>';
+  const mixed = '<span class="src chart">Chart</span> <span class="src interview">+ interview</span>';
+  const line = (k, v) => `<p><b>${esc(k)}:</b> ${val(v)}</p>`;
+  const dwf = r['Daily work from'];
+  const ww = hasVal(r['Works most with']) ? line('Works most with', r['Works most with'])
+    : `<p>${missHTML()}</p>${worksWithFallback(ro) || ''}`;
+  const blocks = [
+    ['Role title and department', chart, true,
+      line('Role title', r['Role title']) + line('Business', r['Business']) + line('Section', r['Section']) + line('Department', r['Department']) +
+      line('Reports to', r['Line manager']) + (hasVal(dwf) && !eq(dwf, 'Same as line manager') ? line('Daily work from', dwf) : '')],
+    ['Purpose', chart, true, `<p>${val(r['Role objective'])}</p><p class="jfrom">Role objective, word for word.</p>`],
+    ['Main responsibilities', mixed, true, `${val(r['Main tasks'], {list:true})}<p class="jfrom">Order and decisions: from the interview notes or the hiring manager.</p>`],
+    ['Skills and experience', mixed, true, `<p>${val(r['Key skills'])}</p><p class="jfrom">Day one vs can learn, tools and seniority: from the interview notes or the hiring manager.</p>`],
+    ['How success is measured', iv, false, '<p class="jfrom">Not a chart field. Lives in the JD list.</p>'],
+    ['How the role uses AI', iv, false, `<p class="jfrom">Current use only.${hasVal(dr['AI opportunities']) ? ' The team’s AI ideas become questions for the hiring manager, never current use.' : ''}</p>`],
+    ['Works most with', chart, true, ww],
+    ['Team and growth path', mixed, true, `${line('Team objective', dr['Objective'])}<p class="jfrom">Growth path: from the interview notes or the hiring manager.</p>`]
+  ];
+  const ops = openPoints(d);
+  const body = `<button type="button" class="btn secondary" data-key-go="r:${esc(ro.id)}">&larr; Back to the role</button>
+    <p class="note" style="margin-top:14px">The 8 JD blocks approved on 27 Nov, and what the chart gives each one today. The JD tool writes the JD; nothing here is final.</p>
+    <ol class="jd">${blocks.map(([t, src, filled, html], i) => `<li class="${filled ? 'filled' : ''}"><div class="jh"><b>${i + 1}. ${esc(t)}</b>${src}</div>${html}</li>`).join('')}</ol>
+    ${ops.length ? `<h4>Team open points</h4><p class="note">Never stated as fact in the JD; each becomes a question.</p><ul class="olist">${ops.map(o => `<li>${esc(o)}</li>`).join('')}</ul>` : ''}`;
+  openPanel('JD plan', shortTitle(r['Role title']), body, 'r:' + ro.id);
+}
+function checksPanel(){
+  const body = `<p class="note">Things in the data sheet that don't follow its Read me rules. Fix them through the operator skill; the chart updates on the next load.</p>
+    <ul class="olist">${D.checks.map(c => `<li>${esc(c)}</li>`).join('')}</ul>`;
+  openPanel('Data checks', plural(D.checks.length, 'check'), body, null);
+}
+function openKey(k){
+  const x = D.byKey[k]; if (!x) return;
+  ({f:topPanel, s:sectionPanel, d:deptPanel, r:rolePanel})[x.kind](x);
+}
+
+/* ---------- Highlights ---------- */
+function applyHot(){
+  document.querySelectorAll('.hot, .selected').forEach(el => el.classList.remove('hot', 'selected'));
+  document.querySelectorAll('svg .lit').forEach(el => el.classList.remove('lit'));
+  const keys = [state.hover, state.sel].filter(Boolean);
+  document.querySelectorAll('#map-links, #tree-links').forEach(s => s.classList.toggle('dim', keys.length > 0));
+  keys.forEach(k => {
+    const q = CSS.escape(k);
+    document.querySelectorAll(`[data-key="${q}"]`).forEach(el => el.classList.add(k === state.sel ? 'selected' : 'hot'));
+    ((D && D.REL[k]) || []).forEach(o => document.querySelectorAll(`[data-key="${CSS.escape(o)}"]`).forEach(el => { if (!el.classList.contains('selected')) el.classList.add('hot'); }));
+    document.querySelectorAll(`svg [data-a="${q}"], svg [data-b="${q}"]`).forEach(el => el.classList.add('lit'));
+  });
+}
+
+/* ---------- Controls ---------- */
+let stages = {};
+function renderAll(){
+  const roles = D.roles, n = roles.reduce((a, r) => a + (num(r.r['People']) || 0), 0);
+  const realDepts = D.depts.filter(d => !d.virtual).length, realSecs = D.secs.filter(s => !s.virtual).length;
+  $('#stats').innerHTML = `<strong>${people(n)} in ${plural(roles.length, 'role')}</strong> · ${plural(realDepts, 'team')} · ${plural(realSecs, 'section')}. Click any box for details.`;
+  const ops = D.depts.reduce((a, d) => a + openPoints(d).length, 0);
+  const miss = [...D.secs, ...D.depts, ...D.roles].reduce((a, x) => a + missingOf(x).length, 0);
+  const two = [...D.secs, ...D.depts, ...D.roles].reduce((a, x) => a + twoOf(x).length, 0);
+  $('#summary').textContent = `${plural(ops, 'open point')} · ${plural(miss, 'missing fact')} · ${plural(two, 'title')} to decide`;
+  document.body.classList.toggle('has-checks', !COMPANY && D.checks.length > 0);
+  $('#checks').textContent = plural(D.checks.length, 'data check');
+  const lc = D.data.lastChange, at = new Date(D.data.loadedAt || Date.now());
+  const time = at.toLocaleString('en-GB', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
+  $('#subtitle').textContent = COMPANY ? 'How TCF is organised' : 'Review copy for P&C · not yet approved for the whole team';
+  $('#foot').textContent = `Live from the TCF Org Chart data sheet · last change ${lc || 'not logged'} · loaded ${time}${COMPANY ? '' : ' · review mode'}`;
+  renderTree(); renderMap();
+}
+function relayout(fit){
+  document.body.classList.toggle('narrow', window.innerWidth < 760);
+  drawTreeLinks(); layoutMap();
+  if (fit){ if (!document.body.classList.contains('narrow')) stages.tree.fit(); stages.map.fit(); }
+}
+function setView(view){
+  state.view = view;
+  $('#view-tree').classList.toggle('off', view !== 'tree');
+  $('#view-map').classList.toggle('off', view !== 'map');
+  $('#btn-tree').setAttribute('aria-pressed', view === 'tree');
+  $('#btn-map').setAttribute('aria-pressed', view === 'map');
+}
+function setShow(show){
+  state.show = show;
+  document.body.classList.toggle('open-mode', show === 'open');
+  $('#btn-struct').setAttribute('aria-pressed', show === 'struct');
+  $('#btn-open').setAttribute('aria-pressed', show === 'open');
+  relayout(false);
+}
+document.addEventListener('click', e => {
+  if (!D) return;
+  const v = e.target.closest('[data-view]'); if (v){ setView(v.dataset.view); return; }
+  const sh = e.target.closest('[data-show]'); if (sh){ setShow(sh.dataset.show); return; }
+  if (e.target.closest('[data-checks]')){ checksPanel(); return; }
+  const jd = e.target.closest('[data-jd]'); if (jd){ const r = D.byKey['r:' + jd.dataset.jd]; if (r) jdPanel(r); return; }
+  const g = e.target.closest('[data-key-go]'); if (g){ openKey(g.dataset.keyGo); return; }
+  const k = e.target.closest('button[data-key]'); if (k){ openKey(k.dataset.key); return; }
+});
+$('#pclose').addEventListener('click', closePanel);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closePanel(); });
+['#tree-canvas', '#map-canvas'].forEach(sel => {
+  const c = $(sel);
+  c.addEventListener('pointerover', e => { const el = e.target.closest('[data-key]'); const k = el ? el.dataset.key : null; if (k !== state.hover){ state.hover = k; applyHot(); } });
+  c.addEventListener('pointerleave', () => { state.hover = null; applyHot(); });
+});
+let rt = null;
+window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => D && relayout(true), 120); });
+
+/* ---------- Start ---------- */
+function start(data){
+  try {
+    D = build(data);
+    document.body.classList.toggle('company', COMPANY);
+    renderAll();
+    stages.tree = makeStage($('#view-tree'), $('#tree-canvas'), 'width');
+    stages.map = makeStage($('#view-map'), $('#map-canvas'), 'all');
+    setView('tree');
+    $('#state').classList.add('off');
+    relayout(true);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => relayout(true));
+  } catch (err) { fail(err); }
+}
+function fail(err){
+  const s = $('#state'); s.classList.remove('off'); s.classList.add('err');
+  s.innerHTML = `<div><b>The chart could not load.</b><br>${esc(err && err.message || err)}<br><span class="note">Reload the page. If it keeps happening, P&amp;C checks the Script Properties and the sheet's tab names.</span></div>`;
+}
+window.SERVER_DATA = null;
+/* Set by build.py for the hosted page: the Apps Script web app URL (ends with /exec). */
+const DATA_URL = 'https://script.google.com/macros/s/AKfycbz8dkrR9_ARewdhH0sur6DF8VKAImWs-m-qce5SvoFcUwoO_rx9lTLdY0BufDq9C5bRsQ/exec';
+function loadFromUrl(){
+  const key = new URLSearchParams(location.search).get('key') || '';
+  const url = DATA_URL + '?format=json' + (key ? '&key=' + encodeURIComponent(key) : '');
+  // credentials:'omit' = no Google cookies are sent, so several signed-in accounts can't interfere.
+  fetch(url, {credentials:'omit', redirect:'follow'})
+    .then(r => r.json())
+    .then(b => b.ok ? start(b.data) : notOpen(b.message))
+    .catch(() => fail('The chart data could not be reached. Check your internet connection and reload.'));
+}
+function notOpen(msg){
+  const s = $('#state'); s.classList.remove('off');
+  s.innerHTML = `<div>${esc(msg)}</div>`;
+}
+if (window.SERVER_DATA) start(window.SERVER_DATA);
+else if (window.DEV_DATA) start(window.DEV_DATA);
+else if (/^https?:\/\//.test(DATA_URL)) loadFromUrl();
+else if (window.google && google.script) {
+  google.script.url.getLocation(loc => {
+    const key = (loc && loc.parameter && loc.parameter.key) || '';
+    google.script.run.withSuccessHandler(start).withFailureHandler(fail).getChartData(key);
+  });
+} else fail('No data source. Open the chart through its web app link.');
+</script>
+</body>
+</html>
