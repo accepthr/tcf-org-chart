@@ -57,12 +57,30 @@ main{position:relative;overflow:hidden;min-height:0}
 .view{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab}
 .view.dragging{cursor:grabbing}
 .view.off{visibility:hidden;pointer-events:none}
+.seg button.off{display:none}
+#view-req{overflow:auto;cursor:auto;touch-action:auto;background:#FBFAF8}
+.reqwrap{max-width:860px;margin:0 auto;padding:28px 20px 60px}
+.reqwrap h2{font-size:20px;margin:0 0 6px}
+.reqwrap .note{margin:0 0 18px}
+.rq{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:0 0 12px}
+.rq .rqh{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px}
+.rq .rqid{font-weight:700}
+.rq .rqdate{color:var(--muted);font-size:13px}
+.rq .chg{margin:4px 0 8px}
+.rq .chg s{color:var(--muted)}
+.rq dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 12px;margin:0;font-size:13.5px}
+.rq dt{color:var(--muted)}
+.rq dd{margin:0}
 #view-tree{background:var(--paper)}
 #view-map{background-color:#FBFAF8;background-image:radial-gradient(#E2DED8 1px,transparent 1px);background-size:22px 22px}
 .canvas{position:absolute;left:0;top:0;transform-origin:0 0}
 .viewctl{position:absolute;right:16px;bottom:16px;display:flex;gap:6px;z-index:5}
 .viewctl button{border:1px solid var(--line);background:var(--paper);border-radius:10px;min-width:40px;height:40px;padding:0 12px;cursor:pointer;font-weight:600;font-size:15px}
 .viewctl button:hover{border-color:var(--ink)}
+.viewctl button.off{display:none}
+#m-root .gtitle,#m-root .dcard{cursor:grab}
+#m-root .moving{cursor:grabbing;z-index:4;box-shadow:0 12px 32px rgba(10,10,10,.18)}
+#m-root .mgroup.moving,#m-root .dcard.moving{transition:none}
 .hint.gone{display:none}
 .hint{position:absolute;left:16px;bottom:16px;z-index:5;font-size:12.5px;color:var(--muted);background:rgba(255,255,255,.92);border:1px solid var(--line);border-radius:10px;padding:6px 10px;max-width:min(560px,70%)}
 .state{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:40;background:var(--paper);font-size:15px;color:var(--muted);padding:24px;text-align:center}
@@ -151,8 +169,9 @@ body.open-mode .tag.miss{display:inline-flex}
 .l-head{fill:none;stroke:var(--ink);stroke-width:2}
 .l-pl{fill:none;stroke:var(--blue);stroke-width:2;stroke-dasharray:7 5;opacity:.45}
 .dot-pl{fill:var(--blue);opacity:.45}
+.l-label{font-size:12px;fill:var(--blue);opacity:.8;paint-order:stroke;stroke:#fff;stroke-width:4px}
 svg .lit{opacity:1 !important;stroke-width:3.5}
-svg.dim .l-pl:not(.lit),svg.dim .dot-pl:not(.lit){opacity:.1}
+svg.dim .l-pl:not(.lit),svg.dim .dot-pl:not(.lit),svg.dim .l-label:not(.lit){opacity:.1}
 
 /* Map view */
 .mroot{position:relative;padding:20px 60px 70px;width:max-content}
@@ -243,6 +262,7 @@ body.narrow .sec{width:auto;padding:0}
       <div class="seg">
         <button type="button" id="btn-tree" data-view="tree" aria-pressed="true">Tree</button>
         <button type="button" id="btn-map" data-view="map" aria-pressed="false">Map</button>
+        <button type="button" id="btn-req" data-view="req" aria-pressed="false" class="off">Requests</button>
       </div>
     </div>
     <div class="ctl" role="group" aria-labelledby="lbl-show" id="ctl-show">
@@ -278,10 +298,12 @@ body.narrow .sec{width:auto;padding:0}
       <button type="button" data-zoom="fit">Fit</button>
     </div>
   </section>
+  <section class="view off" id="view-req" aria-label="JD change requests"><div class="reqwrap" id="req-list"></div></section>
   <section class="view off" id="view-map" aria-label="Map view">
     <div class="canvas" id="map-canvas"></div>
-    <div class="hint"><b>Map:</b> how teams work across groups. Dashed lines: specialists who also work in another team. Point at a team to see its links.</div>
+    <div class="hint"><b>Map:</b> how teams work across groups. Dashed lines: specialists who also work in another team. Point at a team to see its links. Drag a team or a group title to move it.</div>
     <div class="viewctl">
+      <button type="button" id="map-reset" class="off" title="Put every box back where it was">&#8634; Reset layout</button>
       <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
       <button type="button" data-zoom="out" aria-label="Zoom out">&minus;</button>
       <button type="button" data-zoom="fit">Fit</button>
@@ -366,7 +388,7 @@ function build(data){
   const deptById = {}; depts.forEach(d => { if (d.id) deptById[d.id.toUpperCase()] = d; });
   const roles = data.roles.map(r => {
     dup(r['Role ID'], 'Roles');
-    const ro = {kind:'r', id:r['Role ID'], r, open:eq(r['Role status'], 'Open')};
+    const ro = {kind:'r', id:r['Role ID'], r, open:eq(r['Role status'], 'Open'), alsoIn:splitIds(r['Also works in']).filter(x => x[0] === 'D')};
     let d = deptById[String(r['Dept ID'] || '').toUpperCase()];
     if (!d) d = depts.find(x => eq(x.name, r['Department']) && eq(x.sec.name, r['Section']));
     if (!d) {
@@ -398,6 +420,13 @@ function build(data){
     if (!t) checks.push(`Departments ${d.id}: "Specialists also work in" names ${id}, which doesn't exist.`);
     else if (t !== d) t.from.push(d);
   }));
+  /* One role that also works in another team (Roles › Also works in) */
+  depts.forEach(d => d.fromRoles = []);
+  roles.forEach(ro => ro.alsoIn.forEach(id => {
+    const t = deptById[id];
+    if (!t) checks.push(`Roles ${ro.id}: "Also works in" names ${id}, which doesn't exist.`);
+    else if (t !== ro.dept) t.fromRoles.push(ro);
+  }));
   secs.forEach(s => { if (!s.virtual && !s.reportsTo.length) checks.push(`Sections ${s.id}: "Reports to" is empty, so the section hangs without a line above it.`); });
 
   /* The top: everyone a section reports to */
@@ -428,6 +457,7 @@ function build(data){
   const rel = (a, b) => { (REL[a] = REL[a] || new Set()).add(b); (REL[b] = REL[b] || new Set()).add(a); };
   secs.forEach(s => s.reportsTo.forEach(p => rel('s:' + s.id, 'f:' + p.top.id)));
   depts.forEach(d => d.alsoIn.forEach(id => { if (deptById[id] && deptById[id] !== d) rel('d:' + d.id, 'd:' + id); }));
+  roles.forEach(ro => ro.alsoIn.forEach(id => { if (deptById[id] && deptById[id] !== ro.dept){ rel('r:' + ro.id, 'd:' + id); rel('d:' + ro.dept.id, 'd:' + id); } }));
 
   return {data, secs, depts, roles, tops, groups, byKey, REL, deptById, checks, jd:data.jd || {}, home:data.home || 'TCF agency'};
 }
@@ -500,6 +530,8 @@ function roleChip(r, prefix){
   if (r.open) tags.push('<span class="tag open">Open role</span>');
   if (D.jd[String(r.id).toUpperCase()]) tags.push('<span class="tag jd">JD</span>');
   if (isTwo(t)) tags.push('<span class="tag two">Two titles</span>');
+  const also = r.alsoIn.map(id => D.deptById[id]).filter(x => x && x !== r.dept);
+  if (also.length) tags.push(`<span class="tag">${SVG_PL}Also in ${esc(also.map(x => x.name).join(', '))}</span>`);
   const m = missingOf(r).length;
   if (m) tags.push(`<span class="tag miss">${m} missing</span>`);
   const cls = ['rchip', r.open ? 'open-role' : '', needsLook(r) ? 'has-open' : ''].filter(Boolean).join(' ');
@@ -523,6 +555,7 @@ function cardHTML(d, prefix){
   const names = ids => ids.map(id => D.deptById[id]).filter(Boolean).map(x => esc(x.name)).join(' · ');
   if (d.alsoIn.length && names(d.alsoIn)) badges.push(`<span class="tag">${SVG_PL}Also works in: ${names(d.alsoIn)}</span>`);
   if (d.from.length) badges.push(`<span class="tag">${SVG_PL}Specialists from ${plural(d.from.length, 'team')}</span>`);
+  if ((d.fromRoles || []).length) badges.push(`<span class="tag">${SVG_PL}${plural(d.fromRoles.length, 'role')} from other teams</span>`);
   if (twoOf(d).length) badges.push('<span class="tag two">Two titles</span>');
   const m = missingOf(d).length; if (m) badges.push(`<span class="tag miss">${m} missing</span>`);
   if (d.sec.virtual) badges.push('<span class="tag place">Place not settled</span>');
@@ -599,6 +632,25 @@ function renderMap(){
     ${D.tops.length ? `<div class="mtops" id="m-tops"><span class="band-label">Leadership</span>${D.tops.map(t => topBox(t, 'm-')).join('')}</div>` : ''}
     <div class="mrows" id="m-rows">${secs.map(mapGroup).join('')}</div>
     <svg id="map-links" aria-hidden="true"></svg></div>`;
+  placeMoved();
+}
+/* Boxes moved by hand in the Map view (Miro style). Kept in this browser only; Reset layout clears them. */
+const MOVES_KEY = 'tcf-chart-moves';
+let moves = {};
+try { moves = JSON.parse(localStorage.getItem(MOVES_KEY) || '{}') || {}; } catch (e) { moves = {}; }
+const moveKey = el => (el.classList.contains('mgroup') ? 'g:' : 'c:') + el.id;
+function saveMoves(){ try { localStorage.setItem(MOVES_KEY, JSON.stringify(moves)); } catch (e) {} }
+function placeMoved(){
+  Object.keys(moves).forEach(k => {
+    const el = document.getElementById(k.slice(2));
+    if (el){ el.style.left = moves[k].x + 'px'; el.style.top = moves[k].y + 'px'; }
+  });
+  const b = $('#map-reset'); if (b) b.classList.toggle('off', !Object.keys(moves).length);
+}
+function resetMoves(){
+  moves = {}; saveMoves();
+  document.querySelectorAll('#m-root .mgroup, #m-root .dcard').forEach(el => { el.style.left = ''; el.style.top = ''; });
+  placeMoved(); drawMapLinks();
 }
 function layoutMap(){
   const root = $('#m-root'), rows = $('#m-rows');
@@ -637,6 +689,17 @@ function drawMapLinks(){
     const a = 'd:' + esc(d.id), b = 'd:' + esc(t.id);
     out += `<path class="l-pl" data-a="${a}" data-b="${b}" d="M${sx} ${sy} C${c1} ${sy} ${c2} ${ty} ${tx} ${ty}"/><circle class="dot-pl" data-a="${a}" data-b="${b}" cx="${tx}" cy="${ty}" r="4"/>`;
   }));
+  /* One role that also works in another team: from the role to that team, labelled */
+  D.roles.forEach(ro => ro.alsoIn.forEach(id => {
+    const t = D.deptById[id]; if (!t || t === ro.dept) return;
+    const se = $('#m-role-' + CSS.escape(ro.id)), te = $('#m-dept-' + CSS.escape(t.id)); if (!se || !te) return;
+    const s = B(se), tb = B(te), right = tb.x + tb.w / 2 > s.x + s.w / 2;
+    const sx = right ? s.x + s.w : s.x, sy = s.y + s.h / 2, tx = right ? tb.x : tb.x + tb.w, ty = tb.y + 16;
+    const k = Math.max(40, Math.abs(tx - sx) / 2), c1 = right ? sx + k : sx - k, c2 = right ? tx - k : tx + k;
+    const a = 'r:' + esc(ro.id), b = 'd:' + esc(t.id), c = 'd:' + esc(ro.dept.id);
+    out += `<path class="l-pl" data-a="${a}" data-b="${b}" data-c="${c}" d="M${sx} ${sy} C${c1} ${sy} ${c2} ${ty} ${tx} ${ty}"/><circle class="dot-pl" data-a="${a}" data-b="${b}" data-c="${c}" cx="${tx}" cy="${ty}" r="4"/>`;
+    out += `<text class="l-label" data-a="${a}" data-b="${b}" data-c="${c}" x="${(sx + tx) / 2}" y="${(sy + ty) / 2 - 6}" text-anchor="middle">${esc(shortTitle(ro.r['Role title']))}</text>`;
+  }));
   svg.innerHTML = out;
   applyHot();
 }
@@ -659,16 +722,32 @@ function makeStage(view, canvas, mode){
     const ns = Math.min(2.5, Math.max(0.15, st.s * k)), f = ns / st.s;
     st.x = x - (x - st.x) * f; st.y = y - (y - st.y) * f; st.s = ns; apply();
   };
-  let drag = null;
+  let drag = null, mv = null;
   view.addEventListener('pointerdown', e => {
+    if (mode === 'all' && e.button === 0){
+      const item = e.target.closest('#m-root .dcard') || (e.target.closest('#m-root .gtitle') ? e.target.closest('.mgroup') : null);
+      if (item){ const k = moveKey(item), p = moves[k] || {x:0, y:0}; mv = {el:item, k, x:e.clientX, y:e.clientY, ox:p.x, oy:p.y, on:false, id:e.pointerId}; return; }
+    }
     if (document.body.classList.contains('narrow') && view.id === 'view-tree') return;
     if (e.button !== 0 || e.target.closest('button, .dcard, .viewctl, .hint')) return;
     drag = {x:e.clientX, y:e.clientY, ox:st.x, oy:st.y};
     view.classList.add('dragging'); view.setPointerCapture(e.pointerId);
   });
   const hideHint = () => { const h = view.querySelector('.hint'); if (h) h.classList.add('gone'); };
-  view.addEventListener('pointermove', e => { if (!drag) return; hideHint(); st.x = drag.ox + e.clientX - drag.x; st.y = drag.oy + e.clientY - drag.y; apply(); });
-  const end = () => { drag = null; view.classList.remove('dragging'); };
+  view.addEventListener('pointermove', e => {
+    if (mv){
+      if (!mv.on){ if (Math.hypot(e.clientX - mv.x, e.clientY - mv.y) < 5) return; mv.on = true; mv.el.classList.add('moving'); try { view.setPointerCapture(mv.id); } catch (err) {} hideHint(); }
+      const x = mv.ox + (e.clientX - mv.x) / st.s, y = mv.oy + (e.clientY - mv.y) / st.s;
+      moves[mv.k] = {x, y}; mv.el.style.left = x + 'px'; mv.el.style.top = y + 'px'; drawMapLinks();
+      return;
+    }
+    if (!drag) return; hideHint(); st.x = drag.ox + e.clientX - drag.x; st.y = drag.oy + e.clientY - drag.y; apply(); });
+  const end = () => {
+    if (mv){ if (mv.on){ mv.el.classList.remove('moving'); saveMoves(); placeMoved(); view._moved = Date.now(); } mv = null; }
+    drag = null; view.classList.remove('dragging');
+  };
+  /* A drag that moved a box is not a click */
+  view.addEventListener('click', e => { if (view._moved && Date.now() - view._moved < 400){ e.stopPropagation(); e.preventDefault(); view._moved = 0; } }, true);
   view.addEventListener('pointerup', end); view.addEventListener('pointercancel', end);
   view.addEventListener('wheel', e => {
     if (document.body.classList.contains('narrow') && view.id === 'view-tree') return;
@@ -739,6 +818,7 @@ function deptPanel(d){
   body += `<h4>Serves</h4><p>${val(r['Serves'])}</p>`;
   if (r['AI opportunities'] !== undefined) body += `<h4>AI opportunities</h4><p>${val(r['AI opportunities'])}</p><p class="note">Ideas only, not current use.</p>`;
   if (d.alsoIn.length) body += `<h4>Specialists also work in</h4><ul class="plist">${d.alsoIn.map(id => D.deptById[id] ? `<li>${go(D.deptById[id])}</li>` : `<li>${esc(id)} <span class="miss">not found</span></li>`).join('')}</ul>`;
+  if ((d.fromRoles || []).length) body += `<h4>Roles from other teams that also work here</h4><ul class="plist">${d.fromRoles.map(x => `<li>${go(x)} · ${esc(x.dept.name)}</li>`).join('')}</ul>`;
   if (d.from.length) body += `<h4>Specialists from other teams</h4><ul class="plist">${d.from.map(x => `<li>${go(x)}</li>`).join('')}</ul>`;
   const ops = openPoints(d);
   if (ops.length) body += `<h4>Open points for Gayane</h4><ul class="olist">${ops.map(o => `<li>${esc(o)}<small>Not a fact yet: to decide or check</small></li>`).join('')}</ul>`;
@@ -767,6 +847,7 @@ function rolePanel(ro){
   body += `<h4>Why the role exists</h4><p>${val(r['Role objective'])}</p>`;
   body += `<h4>Main tasks</h4>${val(r['Main tasks'], {list:true})}`;
   body += `<h4>Key skills</h4><p>${val(r['Key skills'])}</p>`;
+  if (ro.alsoIn.length) body += `<h4>Also works in</h4><ul class="plist">${ro.alsoIn.map(id => D.deptById[id] ? `<li>${go(D.deptById[id])}</li>` : `<li>${esc(id)} <span class="miss">not found</span></li>`).join('')}</ul>`;
   body += `<h4>Works most with</h4><p>${val(r['Works most with'])}</p>${isMiss(r['Works most with']) || !hasVal(r['Works most with']) ? worksWithFallback(ro) : ''}`;
   body += sourcesHTML(ro);
   body += `<h4>Job description</h4>`;
@@ -823,7 +904,7 @@ function applyHot(){
     const q = CSS.escape(k);
     document.querySelectorAll(`[data-key="${q}"]`).forEach(el => el.classList.add(k === state.sel ? 'selected' : 'hot'));
     ((D && D.REL[k]) || []).forEach(o => document.querySelectorAll(`[data-key="${CSS.escape(o)}"]`).forEach(el => { if (!el.classList.contains('selected')) el.classList.add('hot'); }));
-    document.querySelectorAll(`svg [data-a="${q}"], svg [data-b="${q}"]`).forEach(el => el.classList.add('lit'));
+    document.querySelectorAll(`svg [data-a="${q}"], svg [data-b="${q}"], svg [data-c="${q}"]`).forEach(el => el.classList.add('lit'));
   });
 }
 
@@ -843,7 +924,19 @@ function renderAll(){
   const time = at.toLocaleString('en-GB', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
   $('#subtitle').textContent = COMPANY ? 'How TCF is organised' : 'Review copy for P&C · not yet approved for the whole team';
   $('#foot').textContent = `Live from the TCF Org Chart data sheet · last change ${lc || 'not logged'} · loaded ${time}${COMPANY ? '' : ' · review mode'}`;
-  renderTree(); renderMap();
+  renderTree(); renderMap(); renderReq();
+}
+/* Admin only: JD change requests not applied yet (sent by the server only in review mode) */
+function renderReq(){
+  const rq = (!COMPANY && D.data.requests) || [];
+  const b = $('#btn-req'); b.classList.toggle('off', !rq.length); b.textContent = `Requests (${rq.length})`;
+  if (!rq.length){ $('#req-list').innerHTML = ''; if (state.view === 'req') setView('tree'); return; }
+  const roleLink = id => { const r = D.byKey['r:' + id]; return r ? go(r, `${shortTitle(r.r['Role title'])} (${id})`) : esc(id || '—'); };
+  $('#req-list').innerHTML = `<h2>Open JD change requests</h2>
+    <p class="note">Corrections from the JD side that the chart doesn't show yet. To apply them, open the TCF Org Chart skill and type /requests: it previews each one and waits for your OK. A request leaves this list once the Change log mentions its ID.</p>
+    ${rq.map(x => `<div class="rq"><div class="rqh"><span class="rqid">${esc(x.id)}</span><span class="rqdate">${esc(x.date)}</span><span>${roleLink(x.role)}</span></div>
+      <div class="chg"><s>${esc(x.wrong || '—')}</s> → <b>${esc(x.change || '—')}</b></div>
+      <dl>${x.from ? row('Came from', esc(x.from)) : ''}${row('Confirmed by', x.confirmed ? esc(x.confirmed) : '<span class="miss">Not confirmed</span>')}${x.by ? row('Raised by', esc(x.by)) : ''}</dl></div>`).join('')}`;
 }
 function relayout(fit){
   document.body.classList.toggle('narrow', window.innerWidth < 760);
@@ -854,6 +947,8 @@ function setView(view){
   state.view = view;
   $('#view-tree').classList.toggle('off', view !== 'tree');
   $('#view-map').classList.toggle('off', view !== 'map');
+  $('#view-req').classList.toggle('off', view !== 'req');
+  $('#btn-req').setAttribute('aria-pressed', view === 'req');
   $('#btn-tree').setAttribute('aria-pressed', view === 'tree');
   $('#btn-map').setAttribute('aria-pressed', view === 'map');
 }
@@ -891,6 +986,7 @@ function start(data){
     renderAll();
     stages.tree = makeStage($('#view-tree'), $('#tree-canvas'), 'width');
     stages.map = makeStage($('#view-map'), $('#map-canvas'), 'all');
+    $('#map-reset').addEventListener('click', resetMoves);
     setView('tree');
     $('#state').classList.add('off');
     relayout(true);
