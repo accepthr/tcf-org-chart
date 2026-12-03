@@ -169,6 +169,9 @@ body.open-mode .tag.miss{display:inline-flex}
 .l-head{fill:none;stroke:var(--ink);stroke-width:2}
 .l-pl{fill:none;stroke:var(--blue);stroke-width:2;stroke-dasharray:7 5;opacity:.45}
 .dot-pl{fill:var(--blue);opacity:.45}
+.l-ww,.dot-ww{display:none}
+.l-ww.show{display:inline;fill:none;stroke:#8A8A8A;stroke-width:2.5;stroke-dasharray:2 5;stroke-linecap:round}
+.dot-ww.show{display:inline;fill:#8A8A8A}
 .l-label{font-size:12px;fill:var(--blue);opacity:.8;paint-order:stroke;stroke:#fff;stroke-width:4px}
 svg .lit{opacity:1 !important;stroke-width:3.5}
 svg.dim .l-pl:not(.lit),svg.dim .dot-pl:not(.lit),svg.dim .l-label:not(.lit){opacity:.1}
@@ -178,15 +181,19 @@ svg.dim .l-pl:not(.lit),svg.dim .dot-pl:not(.lit),svg.dim .l-label:not(.lit){opa
 .mtops{position:relative;z-index:2;display:flex;justify-content:center;gap:40px;padding:40px 30px 22px;margin:0 auto 90px;background:var(--band);border:1px solid #F3D9A8;border-radius:18px;width:max-content}
 .mtops .band-label{left:18px;top:9px}
 .mrows{position:relative;z-index:2;display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:70px 48px}
+.mrows.ring{display:block;gap:0}
+.mrows.ring > .mgroup,.mrows.ring > .mtops{position:absolute;margin:0}
 .mgroup{position:relative;border:2px solid var(--ink);border-radius:16px;padding:24px 16px 16px;background:rgba(255,255,255,.95);width:340px}
 .mgroup.biz{border-color:var(--navy)}
 .mgroup.virtual{border-style:dashed;border-color:var(--red)}
 .mgroup.w2{width:680px}
+.mgroup.w3{width:1020px}
 .gtitle{position:absolute;top:-13px;left:0;right:0;margin:0 auto;width:max-content;max-width:calc(100% - 24px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--paper);padding:0 10px;font-family:var(--display);font-weight:700;font-size:14px;line-height:22px;border-radius:6px;border:0;cursor:pointer}
 .mgroup.biz .gtitle{color:var(--navy)}
 .mgroup > .pill{width:max-content;min-width:180px;max-width:100%;margin:0 auto 14px}
 .mgrid{display:grid;gap:12px;align-items:start}
 .w2 .mgrid{grid-template-columns:1fr 1fr}
+.w3 .mgrid{grid-template-columns:1fr 1fr 1fr}
 #map-links{position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:3}
 
 /* Details panel */
@@ -301,7 +308,7 @@ body.narrow .sec{width:auto;padding:0}
   <section class="view off" id="view-req" aria-label="JD change requests"><div class="reqwrap" id="req-list"></div></section>
   <section class="view off" id="view-map" aria-label="Map view">
     <div class="canvas" id="map-canvas"></div>
-    <div class="hint"><b>Map:</b> how teams work across groups. Dashed lines: specialists who also work in another team. Point at a team to see its links. Drag a team or a group title to move it.</div>
+    <div class="hint"><b>Map:</b> how teams work across groups. Dashed lines: specialists who also work in another team. Point at a team to see its links; click it to also see who it works with most (grey dotted lines). Drag a team or a group title to move it.</div>
     <div class="viewctl">
       <button type="button" id="map-reset" class="off" title="Put every box back where it was">&#8634; Reset layout</button>
       <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
@@ -420,6 +427,40 @@ function build(data){
     if (!t) checks.push(`Departments ${d.id}: "Specialists also work in" names ${id}, which doesn't exist.`);
     else if (t !== d) t.from.push(d);
   }));
+  /* "Works most with" is free text: find the teams it names, for the Map's on-click lines.
+     Case-sensitive, whole words, longest names first, so "Organic Growth" never also counts as
+     "Growth", and the verb "copy" never counts as the Copy team. Vague words ("the PMs") match nothing. */
+  const names = [];
+  depts.forEach(d => {
+    if (d.virtual || !d.name) return;
+    names.push({d, n:d.name});
+    const caps = d.name.split(/\s+/).filter(w => /^[A-Z]/.test(w));
+    if (caps.length > 2) names.push({d, n:caps.map(w => w[0]).join('')});
+    if (eq(d.name, 'Advertising')) names.push({d, n:'Ads'});
+    /* Common ways the notes name the PM teams */
+    if (eq(d.name, 'Crowdfunding Project Management')) ['Crowdfunding PMs', 'crowdfunding PM', 'Crowdfunding PM'].forEach(n => names.push({d, n}));
+    if (eq(d.name, 'E-commerce')) ['e-commerce PM', 'E-commerce PMs', 'E-commerce PM'].forEach(n => names.push({d, n}));
+    if (eq(d.name, 'Marketing Project Management')) ['Prelaunch delivery PMs', 'Prelaunch PMs'].forEach(n => names.push({d, n}));
+  });
+  names.sort((a, b) => b.n.length - a.n.length);
+  const reEsc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  depts.forEach(d => {
+    d.worksWith = [];
+    let t = String(d.r['Works most with'] || '');
+    if (!hasVal(t)) return;
+    /* "the crowdfunding and e-commerce PM teams" → "crowdfunding PM teams and e-commerce PM teams", so both are found */
+    t = t.replace(/\b([A-Za-z][\w-]*) and ([A-Za-z][\w-]*) (PMs?|PM teams?)\b/g, '$1 $3 and $2 $3');
+    names.forEach(({d:x, n}) => {
+      const re = new RegExp('(^|[^A-Za-z])' + reEsc(n) + '(?![A-Za-z])', 'g');
+      t = t.replace(re, (m, pre, at) => {
+        /* "every team except X", "not X", "without X": not a link */
+        const before = t.slice(0, at).split(/[;.]/).pop();
+        if (!/\b(except|not|without|never)\b/i.test(before) && x !== d && !d.worksWith.includes(x)) d.worksWith.push(x);
+        return pre + '#';
+      });
+    });
+  });
+
   /* One role that also works in another team (Roles › Also works in) */
   depts.forEach(d => d.fromRoles = []);
   roles.forEach(ro => ro.alsoIn.forEach(id => {
@@ -620,7 +661,7 @@ function drawTreeLinks(){
 function mapGroup(s){
   const other = !s.virtual && hasVal(s.biz) && !eq(s.biz, D.home);
   const title = s.virtual ? (s.name === 'Not placed yet' ? s.name : s.name + ' · no Sections row yet') : other ? `${s.name} · ${s.biz}` : s.name;
-  const w = s.depts.length > 3 ? ' w2' : '';
+  const w = s.depts.length > 6 ? ' w3' : s.depts.length > 3 ? ' w2' : '';
   const pill = hasVal(s.ledBy) ? sectionPill(s, 'm-') : '';
   return `<section class="mgroup${w}${other ? ' biz' : ''}${s.virtual ? ' virtual' : ''}" id="m-group-${esc(s.id)}">
     <button type="button" class="gtitle${needsLook(s) ? ' has-open' : ''}" id="m-title-${esc(s.id)}" data-key="s:${esc(s.id)}">${esc(title)}</button>
@@ -643,22 +684,60 @@ function saveMoves(){ try { localStorage.setItem(MOVES_KEY, JSON.stringify(moves
 function placeMoved(){
   Object.keys(moves).forEach(k => {
     const el = document.getElementById(k.slice(2));
-    if (el){ el.style.left = moves[k].x + 'px'; el.style.top = moves[k].y + 'px'; }
+    if (el) setPos(el, moves[k].x, moves[k].y);
   });
   const b = $('#map-reset'); if (b) b.classList.toggle('off', !Object.keys(moves).length);
 }
 function resetMoves(){
   moves = {}; saveMoves();
-  document.querySelectorAll('#m-root .mgroup, #m-root .dcard').forEach(el => { el.style.left = ''; el.style.top = ''; });
+  document.querySelectorAll('#m-root .mgroup, #m-root .dcard').forEach(el => setPos(el, 0, 0));
   placeMoved(); drawMapLinks();
 }
+/* Round-table layout: leadership in the centre, the section groups around it.
+   Tall groups go to the left and right, wide ones to the top and bottom; the ring
+   grows until no two boxes touch. Hand moves (Reset layout) are added on top. */
 function layoutMap(){
   const root = $('#m-root'), rows = $('#m-rows');
-  if (!root || root.offsetWidth === 0 && !rows) return;
-  /* Wrap the groups to a pleasant width: about 2.5 screens of groups per row */
-  const total = [...rows.children].reduce((a, el) => a + el.offsetWidth + 48, 0);
-  rows.style.width = Math.max(720, Math.min(total, Math.max(1500, Math.sqrt(total * 900)))) + 'px';
+  if (!root || !rows) return;
+  const tops = $('#m-tops');
+  if (tops && tops.parentNode !== rows) rows.prepend(tops);
+  rows.classList.add('ring');
+  const groups = [...rows.querySelectorAll(':scope > .mgroup')];
+  const n = groups.length;
+  const cw = tops ? tops.offsetWidth : 0, ch = tops ? tops.offsetHeight : 0;
+  const box = el => ({el, w:el.offsetWidth, h:el.offsetHeight});
+  const G = groups.map(box);
+  const GAP = 56;
+  if (!n){ if (tops){ tops.style.left = '0px'; tops.style.top = '0px'; } rows.style.width = cw + 'px'; rows.style.height = ch + 'px'; drawMapLinks(); return; }
+  /* Slots evenly round the circle, starting at the top. Pair the tallest groups with the most "side" slots. */
+  const slots = [...Array(n).keys()].map(i => { const a = -Math.PI / 2 + i * 2 * Math.PI / n; return {a, side:Math.abs(Math.cos(a))}; });
+  const bySide = [...slots].sort((p, q) => q.side - p.side);
+  const byTall = [...G].sort((p, q) => q.h / q.w - p.h / p.w);
+  byTall.forEach((g, i) => { g.a = bySide[i].a; });
+  /* Push each group out along its direction until it touches nothing (biggest first).
+     The ring is a little wider than tall, to suit landscape screens. */
+  const hit = (p, q) => Math.abs(p.cx - q.cx) < (p.w + q.w) / 2 + GAP && Math.abs(p.cy - q.cy) < (p.h + q.h) / 2 + GAP;
+  const placed = [{cx:0, cy:0, w:cw, h:ch}];
+  [...G].sort((p, q) => q.w * q.h - p.w * p.h).forEach(g => {
+    for (let d = 0; d < 20000; d += 8){
+      g.cx = Math.cos(g.a) * d * 1.25; g.cy = Math.sin(g.a) * d;
+      if (placed.every(q => !hit(g, q))) break;
+    }
+    placed.push(g);
+  });
+  /* Shift everything into positive space */
+  const minX = Math.min(-cw / 2, ...G.map(g => g.cx - g.w / 2)), minY = Math.min(-ch / 2, ...G.map(g => g.cy - g.h / 2));
+  const maxX = Math.max(cw / 2, ...G.map(g => g.cx + g.w / 2)), maxY = Math.max(ch / 2, ...G.map(g => g.cy + g.h / 2));
+  G.forEach(g => { g.el.dataset.bx = Math.round(g.cx - g.w / 2 - minX); g.el.dataset.by = Math.round(g.cy - g.h / 2 - minY); setPos(g.el, 0, 0); });
+  if (tops){ tops.style.left = Math.round(-cw / 2 - minX) + 'px'; tops.style.top = Math.round(-ch / 2 - minY) + 'px'; }
+  rows.style.width = Math.ceil(maxX - minX) + 'px'; rows.style.height = Math.ceil(maxY - minY) + 'px';
+  placeMoved();
   drawMapLinks();
+}
+/* A box's position = its layout place (groups only) + any hand move */
+function setPos(el, x, y){
+  const bx = +(el.dataset.bx || 0), by = +(el.dataset.by || 0);
+  el.style.left = (bx + x) + 'px'; el.style.top = (by + y) + 'px';
 }
 function drawMapLinks(){
   const root = $('#m-root'), svg = $('#map-links');
@@ -688,6 +767,14 @@ function drawMapLinks(){
     else { sx = s.x; tx = tb.x + tb.w; const k = Math.max(40, (sx - tx) / 2); c1 = sx - k; c2 = tx + k; }
     const a = 'd:' + esc(d.id), b = 'd:' + esc(t.id);
     out += `<path class="l-pl" data-a="${a}" data-b="${b}" d="M${sx} ${sy} C${c1} ${sy} ${c2} ${ty} ${tx} ${ty}"/><circle class="dot-pl" data-a="${a}" data-b="${b}" cx="${tx}" cy="${ty}" r="4"/>`;
+  }));
+  /* Works most with: hidden until that team is clicked (applyHot shows them) */
+  D.depts.forEach(d => (d.worksWith || []).forEach(t => {
+    const se = $('#m-dept-' + CSS.escape(d.id)), te = $('#m-dept-' + CSS.escape(t.id)); if (!se || !te) return;
+    const s = B(se), tb = B(te);
+    const ax = s.x + s.w / 2, ay = s.y + 20, bx = tb.x + tb.w / 2, by = tb.y + 20;
+    const mx = (ax + bx) / 2, my = Math.min(ay, by) - 60 - Math.abs(bx - ax) * 0.08;
+    out += `<path class="l-ww" data-ww="d:${esc(d.id)}" d="M${ax} ${ay} Q${mx} ${my} ${bx} ${by}"/><circle class="dot-ww" data-ww="d:${esc(d.id)}" cx="${bx}" cy="${by}" r="5"/>`;
   }));
   /* One role that also works in another team: from the role to that team, labelled */
   D.roles.forEach(ro => ro.alsoIn.forEach(id => {
@@ -738,7 +825,7 @@ function makeStage(view, canvas, mode){
     if (mv){
       if (!mv.on){ if (Math.hypot(e.clientX - mv.x, e.clientY - mv.y) < 5) return; mv.on = true; mv.el.classList.add('moving'); try { view.setPointerCapture(mv.id); } catch (err) {} hideHint(); }
       const x = mv.ox + (e.clientX - mv.x) / st.s, y = mv.oy + (e.clientY - mv.y) / st.s;
-      moves[mv.k] = {x, y}; mv.el.style.left = x + 'px'; mv.el.style.top = y + 'px'; drawMapLinks();
+      moves[mv.k] = {x, y}; setPos(mv.el, x, y); drawMapLinks();
       return;
     }
     if (!drag) return; hideHint(); st.x = drag.ox + e.clientX - drag.x; st.y = drag.oy + e.clientY - drag.y; apply(); });
@@ -747,7 +834,7 @@ function makeStage(view, canvas, mode){
     drag = null; view.classList.remove('dragging');
   };
   /* A drag that moved a box is not a click */
-  view.addEventListener('click', e => { if (view._moved && Date.now() - view._moved < 400){ e.stopPropagation(); e.preventDefault(); view._moved = 0; } }, true);
+  view.addEventListener('click', e => { if (view._moved && Date.now() - view._moved < 400 && !e.target.closest('.viewctl')){ e.stopPropagation(); e.preventDefault(); view._moved = 0; } }, true);
   view.addEventListener('pointerup', end); view.addEventListener('pointercancel', end);
   view.addEventListener('wheel', e => {
     if (document.body.classList.contains('narrow') && view.id === 'view-tree') return;
@@ -815,6 +902,7 @@ function deptPanel(d){
   body += '</dl>';
   body += `<h4>Team objective</h4><p>${val(r['Objective'])}</p>`;
   body += `<h4>Works most with</h4><p>${val(r['Works most with'])}</p>`;
+  if ((d.worksWith || []).length) body += `<p class="note">On the Map: ${d.worksWith.map(x => go(x)).join(' · ')} (grey dotted lines while this team is selected)</p>`;
   body += `<h4>Serves</h4><p>${val(r['Serves'])}</p>`;
   if (r['AI opportunities'] !== undefined) body += `<h4>AI opportunities</h4><p>${val(r['AI opportunities'])}</p><p class="note">Ideas only, not current use.</p>`;
   if (d.alsoIn.length) body += `<h4>Specialists also work in</h4><ul class="plist">${d.alsoIn.map(id => D.deptById[id] ? `<li>${go(D.deptById[id])}</li>` : `<li>${esc(id)} <span class="miss">not found</span></li>`).join('')}</ul>`;
@@ -898,6 +986,8 @@ function openKey(k){
 function applyHot(){
   document.querySelectorAll('.hot, .selected').forEach(el => el.classList.remove('hot', 'selected'));
   document.querySelectorAll('svg .lit').forEach(el => el.classList.remove('lit'));
+  document.querySelectorAll('svg .show').forEach(el => el.classList.remove('show'));
+  if (state.sel && state.sel.startsWith('d:')) document.querySelectorAll(`svg [data-ww="${CSS.escape(state.sel)}"]`).forEach(el => el.classList.add('show'));
   const keys = [state.hover, state.sel].filter(Boolean);
   document.querySelectorAll('#map-links, #tree-links').forEach(s => s.classList.toggle('dim', keys.length > 0));
   keys.forEach(k => {
