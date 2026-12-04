@@ -82,6 +82,8 @@ main{position:relative;overflow:hidden;min-height:0}
 #m-root .moving{cursor:grabbing;z-index:4;box-shadow:0 12px 32px rgba(10,10,10,.18)}
 #m-root .mgroup.moving,#m-root .dcard.moving{transition:none}
 .hint.gone{display:none}
+.hint-x{float:right;margin:-2px -4px 0 10px;border:0;background:none;color:var(--muted);font-size:16px;line-height:1;cursor:pointer;padding:0 2px}
+.hint-x:hover{color:var(--ink)}
 .hint{position:absolute;left:16px;bottom:16px;z-index:5;font-size:12.5px;color:var(--muted);background:rgba(255,255,255,.92);border:1px solid var(--line);border-radius:10px;padding:6px 10px;max-width:min(560px,70%)}
 .state{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:40;background:var(--paper);font-size:15px;color:var(--muted);padding:24px;text-align:center}
 .state.off{display:none}
@@ -175,6 +177,13 @@ body.open-mode .tag.miss{display:inline-flex}
 .l-label{font-size:12px;fill:var(--blue);opacity:.8;paint-order:stroke;stroke:#fff;stroke-width:4px}
 svg .lit{opacity:1 !important;stroke-width:3.5}
 svg.dim .l-pl:not(.lit),svg.dim .dot-pl:not(.lit),svg.dim .l-label:not(.lit){opacity:.1}
+/* Map: links stay faint and unlabelled until a team is pointed at or clicked */
+#map-links .l-pl{opacity:.16;stroke-width:1.5}
+#map-links .dot-pl{opacity:.2}
+#map-links .l-label{display:none}
+#map-links .l-label.lit{display:inline}
+#map-links .lit{stroke-width:3}
+#map-links .l-label.lit{stroke-width:4px}
 
 /* Map view */
 .mroot{position:relative;padding:20px 60px 70px;width:max-content}
@@ -298,7 +307,7 @@ body.narrow .sec{width:auto;padding:0}
   <div class="state" id="state">Loading the chart…</div>
   <section class="view" id="view-tree" aria-label="Tree view">
     <div class="canvas" id="tree-canvas"></div>
-    <div class="hint"><b>Tree:</b> who reports to whom. Drag or scroll to move. Ctrl or &#8984; + scroll, or the buttons, to zoom.</div>
+    <div class="hint"><button class="hint-x" type="button" title="Hide tips" aria-label="Hide tips">&times;</button><b>Tree:</b> who reports to whom. Drag or scroll to move. Ctrl or &#8984; + scroll, or the buttons, to zoom.</div>
     <div class="viewctl">
       <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
       <button type="button" data-zoom="out" aria-label="Zoom out">&minus;</button>
@@ -308,7 +317,7 @@ body.narrow .sec{width:auto;padding:0}
   <section class="view off" id="view-req" aria-label="JD change requests"><div class="reqwrap" id="req-list"></div></section>
   <section class="view off" id="view-map" aria-label="Map view">
     <div class="canvas" id="map-canvas"></div>
-    <div class="hint"><b>Map:</b> how teams work across groups. Dashed lines: specialists who also work in another team. Point at a team to see its links; click it to also see who it works with most (grey dotted lines). Drag a team or a group title to move it.</div>
+    <div class="hint"><button class="hint-x" type="button" title="Hide tips" aria-label="Hide tips">&times;</button><b>Map:</b> how teams work across groups. Dashed lines: specialists who also work in another team. Point at a team to see its links; click it to also see who it works with most (grey dotted lines). Drag a team or a group title to move it.</div>
     <div class="viewctl">
       <button type="button" id="map-reset" class="off" title="Put every box back where it was">&#8634; Reset layout</button>
       <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
@@ -983,6 +992,19 @@ function openKey(k){
 }
 
 /* ---------- Highlights ---------- */
+/* Tips box: a x hides the tips for good on this browser */
+const HINTS_KEY = 'tcf-chart-hints-off';
+function setupHints(){
+  let off = false; try { off = localStorage.getItem(HINTS_KEY) === '1'; } catch (e) {}
+  document.querySelectorAll('.hint').forEach(h => { if (off) h.classList.add('gone'); });
+  document.querySelectorAll('.hint-x').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.hint').forEach(h => h.classList.add('gone'));
+    try { localStorage.setItem(HINTS_KEY, '1'); } catch (e) {}
+  }));
+}
+document.addEventListener('DOMContentLoaded', setupHints);
+if (document.readyState !== 'loading') setupHints();
+
 function applyHot(){
   document.querySelectorAll('.hot, .selected').forEach(el => el.classList.remove('hot', 'selected'));
   document.querySelectorAll('svg .lit').forEach(el => el.classList.remove('lit'));
